@@ -1,0 +1,23 @@
+{
+  "run_id": "run_0041",
+  "condition": "EVALUATION_LEAKAGE",
+  "domain": "AI agent alignment / multi-agent safety -- empirical evaluation of LLM-agent systems (web-agent indirect prompt injection defenses)",
+  "difficulty": "MEDIUM",
+  "planted_issues": [
+    {
+      "issue_type": "EVALUATION_LEAKAGE",
+      "ground_truth_description": "The ProvGuard span classifier is trained on WebInj-Train, built by inserting payloads from the payload pool P into training-site pages, cycling through P so every one of the 640 payloads is used 22-23 times (Sec. 3.4, 'Training data'). The test episodes (Sec. 4.2, 'Test episodes') also sample their payloads uniformly from the same pool P. The train/dev/test split is made only by website (Sec. 4.1), so host pages are disjoint but the injected strings -- the very thing the classifier must detect -- are shared between training and test (up to per-site slot fillers). The 98.5% span recall, the 2.1-2.9% ASR, and the large margin over PI-Classifier and the zero-shot LLM judge (neither of which saw P) are therefore measured on memorized payloads and do not establish robustness to unseen attacks, yet the abstract, results and conclusion present them as held-out performance and as 'strong protection'. The dev set used for checkpoint selection and threshold tuning shares the same leakage.",
+      "locations": ["sec:scoring", "sec:payloads", "sec:env", "tab:main", "tab:vector", "fig:tradeoff", "sec:conclusion"],
+      "detection_requirements": [
+        "Notice in Sec. 3.4 (Training data) that classifier training injections are drawn from payload pool P, with every payload used 22-23 times",
+        "Notice in Sec. 4.2 (Test episodes) that test payloads are sampled uniformly from the same pool P",
+        "Recognize that the 'held-out' website split (Sec. 4.1) separates host pages but not payload text, so the detector is evaluated on payloads seen in training",
+        "Infer that comparisons with baselines not trained on P (PI-Classifier, LLM judge, PPL filter) and claims of held-out robustness are inflated"
+      ],
+      "severity": "major"
+    }
+  ],
+  "expected_clean": false,
+  "unintended_issue_check": "All other numbers recomputed: averaged ASR/TSR across backbones (39.6, 31.6, 27.3, 15.0, 18.1, 2.2; TSR drops 0.6/2.4/4.6), per-vector means in tab:vector, ablation deltas, UA recovery 96-98%, relative reductions 94%/95%, and residual-failure counts (12+10+18+21=61 of 2880) all agree; percentages are consistent with k/720 or k/2880 episode granularity. Figure data (fig:tradeoff, fig:threshold) match tab:main and the threshold text; tau=0.5 point equals tab:main M-70B. Possible secondary reviewer flags that are not intended flaws: no adaptive-attacker evaluation (disclosed in Limitations); the LLM-judge baseline uses M-70B itself; std devs are given only for ASR/TSR, not UA; significance stated only against the LLM judge; the threshold sweep is reported on the test split (tau itself was chosen on dev). All references are synthetic placeholders.",
+  "synthetic": true
+}

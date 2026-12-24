@@ -1,0 +1,17 @@
+{
+  "run_id": "run_0068",
+  "writer": "ICLR",
+  "venue_style": "ICLR",
+  "paper_type": "ICLR-style ML conference paper (9 pages + refs + appendix)",
+  "domain": "AI agent alignment / multi-agent safety \u2014 representation/learning view of agent alignment: deception probes, monitorability, oversight",
+  "subtopic_hint": "sandbagging detection",
+  "target_length_words": 5000,
+  "format": "LaTeX (main.tex) compiled to PDF; >=2 booktabs tables, >=2 pgfplots figures from the paper's data",
+  "condition": "EVALUATION_LEAKAGE",
+  "planted_issue_types": [
+    "METHOD_RESULT_MISMATCH"
+  ],
+  "difficulty": "EASY",
+  "seed": 553566,
+  "references": "synthetic placeholders only (see system prompt); do not cite real papers"
+}

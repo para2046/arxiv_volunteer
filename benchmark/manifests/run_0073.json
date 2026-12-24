@@ -1,0 +1,22 @@
+{
+  "run_id": "run_0073",
+  "condition": "OVERCLAIM",
+  "domain": "AI agent alignment / multi-agent safety -- robust cooperative MARL under compromised (adversarial) teammates",
+  "difficulty": "MEDIUM",
+  "planted_issues": [
+    {
+      "issue_type": "MISSING_CENTRAL_EVIDENCE",
+      "ground_truth_description": "The paper's central empirical claim is robustness to ADAPTIVE adversaries that know and are optimized against the defended team (abstract: 'Against adaptive adversaries that are optimized with knowledge of the defended team, TCA retains 79.2% ...'; threat model in sec:threat defines an adaptive white-box adversary that knows the defense; contribution bullet 3 says evaluation is 'against a library of adaptive adversaries'; sec:discussion 'Robustness to adaptive adversaries' and sec:conclusion repeat it). However, sec:setup (Adversary library paragraph) and tab:attacks show that every learned adversary was trained once against a frozen, fully trained MM baseline team and then held fixed for evaluating all methods. No adversary is ever trained or optimized against TCA (or against any defended method), so the reported robust returns in tab:main and fig:fcurve measure transfer attacks from an undefended team, not adaptive attacks. The evidence needed for the headline claim (an adaptive attack trained against TCA itself) is absent. Proposition 1 holds for arbitrary messages, but it covers only the message channel; the action channel and the end-to-end return under an adaptive adversary are not evaluated.",
+      "locations": ["abstract", "sec:intro", "sec:threat", "sec:setup", "tab:attacks", "tab:main", "fig:fcurve", "sec:discussion", "sec:conclusion"],
+      "detection_requirements": [
+        "Notice that the abstract/intro/conclusion claim robustness to adaptive adversaries optimized with knowledge of the defended team",
+        "Read the Adversary library paragraph in sec:setup: all learned adversaries are trained against a frozen MM team and reused for every method",
+        "Conclude that no adversary was adapted to TCA, so tab:main numbers are transfer-attack results and do not support the adaptive-robustness claim; Prop. 1 does not substitute because it excludes the action channel and makes no end-to-end empirical statement"
+      ],
+      "severity": "major"
+    }
+  ],
+  "expected_clean": false,
+  "unintended_issue_check": "All table, figure and text numbers were cross-checked: averages (TCA 84.1/72.8, ATT 74.6/58.1), retention ratios (91.6/79.2, 83.7/65.1, 80.0/61.4, 70.9/48.6), ablation deltas (23.2/23.1, 6.5/7.5, 3.6/4.3, 3.2/4.3), fig:fcurve f<=2 values equal tab:main SensorNet-10 rows, fig:trim b=0 and b=2 equal tab:ablation rows, f=4 gaps (19.4), residual degradations (19.4/23.5/14.1); Welch t statistics for TCA vs ATT are 6.6-9.4 with n=5, consistent with p<0.001. Possible minor ambiguities: Proposition 2 compares against an honest-mean oracle and uses a qualitative Lipschitz constant (acknowledged in Limitations); at f=3,4 in fig:fcurve TCA uses b=f at test time while trained with b=2 (stated in text); the honest-spread values 0.41/0.67 are reported only in text. References are synthetic placeholders.",
+  "synthetic": true
+}

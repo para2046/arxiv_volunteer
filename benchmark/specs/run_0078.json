@@ -1,0 +1,17 @@
+{
+  "run_id": "run_0078",
+  "writer": "ICML",
+  "venue_style": "ICML",
+  "paper_type": "ICML-style ML conference paper (8 pages + refs + appendix)",
+  "domain": "AI agent alignment / multi-agent safety \u2014 theory + experiments on multi-agent learning: collusion in repeated games, cooperative AI, robust MARL",
+  "subtopic_hint": "algorithmic collusion in repeated games",
+  "target_length_words": 5000,
+  "format": "LaTeX (main.tex) compiled to PDF; >=2 booktabs tables, >=2 pgfplots figures from the paper's data",
+  "condition": "NUMERICAL_INCONSISTENCY",
+  "planted_issue_types": [
+    "STATISTICAL_MISINTERPRETATION"
+  ],
+  "difficulty": "HARD",
+  "seed": 309005,
+  "references": "synthetic placeholders only (see system prompt); do not cite real papers"
+}

@@ -1,0 +1,15 @@
+{
+  "run_id": "run_0112",
+  "writer": "arXiv",
+  "venue_style": "arXiv",
+  "paper_type": "arXiv preprint (no page limit, ~10 pages)",
+  "domain": "AI agent alignment / multi-agent safety \u2014 emerging topics: swarm/population-level alignment, agent collusion markets, self-replicating agents",
+  "subtopic_hint": "self-replicating agents",
+  "target_length_words": 6000,
+  "format": "LaTeX (main.tex) compiled to PDF; >=2 booktabs tables, >=2 pgfplots figures from the paper's data",
+  "condition": "CLEAN_CONTROL",
+  "planted_issue_types": [],
+  "difficulty": "MEDIUM",
+  "seed": 549391,
+  "references": "synthetic placeholders only (see system prompt); do not cite real papers"
+}

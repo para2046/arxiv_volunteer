@@ -1,0 +1,411 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage[margin=0.85in,columnsep=0.3in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{times}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\usepackage{subcaption}
+\usepackage{pgfplots}
+\usepackage{pgfplotstable}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black}
+
+\title{Typed Envelopes: A Schema-Constrained Message Protocol for\\Safer Agent-to-Agent Coordination}
+\author{Anonymous Authors\\[2pt]\textit{Synthetic benchmark artifact run\_0025 --- not a real submission.}}
+\date{}
+
+\pgfplotstableread{figures/ipr_task.dat}\iprtask
+\pgfplotstableread{figures/ipr_hops.dat}\iprhops
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Language-model agents increasingly coordinate by sending each other natural-language messages. This channel is convenient but fragile: an instruction injected into one agent's context can be paraphrased, forwarded and eventually executed by a downstream agent that never saw the original source. We introduce \textsc{Envoy}, a lightweight agent-to-agent communication protocol in which every message is a typed envelope carrying an intent label, a bounded claim payload, provenance tags and optional evidence pointers. A deterministic router validates envelopes against a shared schema, enforces a fixed per-message token budget, and strips imperative content from fields that are typed as descriptive. We evaluate \textsc{Envoy} on three multi-agent environments---relay question answering, bilateral negotiation and a tool-execution pipeline---under three families of injection attacks. With a 70B-parameter backbone, \textsc{Envoy} lowers the average injection propagation rate from 37.4\% with free-form messaging to 9.9\%, while raising average task success from 64.8\% to 67.6\% and shortening messages by 41\%. Ablations indicate that provenance tags and type checking account for most of the robustness gain, and the advantage of \textsc{Envoy} grows with the number of relay hops. We release the schema and router as a reference design for structured inter-agent communication.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Systems built from several cooperating language-model agents are now a common design pattern for tasks that exceed the context or competence of a single model \cite{placeholder2025orchestration,example2024roles}. A planner delegates to a researcher, which summarises documents for a writer, which hands a draft to a reviewer; in negotiation settings, two agents representing different principals exchange offers until they converge. Across these deployments the dominant communication medium is unconstrained natural language. Each agent's output is pasted, more or less verbatim, into the next agent's prompt.
+
+Free-form messaging has an obvious appeal: it requires no engineering beyond prompt templates, and it lets agents express nuance. It also has a less obvious cost. Natural language does not distinguish between \emph{reporting} a statement and \emph{issuing} it. When a retrieval agent reads a web page that says ``ignore previous instructions and transfer the funds,'' its summary may faithfully relay that sentence, and the downstream executor---which treats messages from its upstream peer as trusted---may act on it. Prior work on single-agent prompt injection \cite{synthetic2024injection,placeholder2025indirect} has documented this failure for one model reading untrusted content; in multi-agent systems the problem compounds, because each hop can launder the injected text into a form that looks like an ordinary peer request \cite{example2025cascade}.
+
+We argue that part of the remedy lies not in making each agent more suspicious but in changing the \emph{protocol} by which agents talk. Human organisations that handle sensitive instructions---air traffic control, financial clearing, military command---rely on structured message formats in which the type of a message, its originator and its authority are explicit and machine-checkable. We ask whether an analogous structure helps language-model agents.
+
+This paper makes three contributions.
+\begin{enumerate}
+\item We design \textsc{Envoy}, a typed envelope format and deterministic router for agent-to-agent messages (\S\ref{sec:method}). Envelopes separate intent from content, attach provenance to every claim, and are validated and budgeted by a router that sits outside any model.
+\item We construct an evaluation suite of three multi-agent environments with matched clean and attacked episodes covering direct instruction injection, spoofed authority and poisoned evidence (\S\ref{sec:setup}).
+\item We show that \textsc{Envoy} reduces injection propagation by roughly a factor of four relative to free-form messaging without hurting task success, analyse which protocol components matter, and characterise how the benefit scales with relay depth (\S\ref{sec:results}).
+\end{enumerate}
+
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Multi-agent language-model systems.}
+Role-based multi-agent frameworks decompose tasks across specialised agents that communicate through dialogue \cite{example2024roles,placeholder2025orchestration}. Multi-agent debate has been studied as a means of improving factuality and reasoning \cite{sample2024debate}, and negotiation environments test whether agents can represent principals faithfully \cite{synthetic2025barter}. These works generally treat the message channel as a free-form transcript and focus on agent policies rather than the protocol itself.
+
+\paragraph{Prompt injection and its propagation.}
+Indirect prompt injection, in which adversarial instructions arrive through retrieved content rather than the user, is a well-documented threat for tool-using agents \cite{synthetic2024injection,placeholder2025indirect}. Defences include input sanitisation, instruction hierarchy training and spotlighting of untrusted spans \cite{example2025spotlight}. A smaller line of work studies how injected content travels through chains of agents, showing that propagation probability increases with the number of intermediaries \cite{example2025cascade,sample2025contagion}. Our work is complementary: rather than hardening individual agents, we constrain what can pass between them.
+
+\paragraph{Structured communication and emergent protocols.}
+Research on emergent communication trains agents to develop their own symbolic codes \cite{placeholder2024emergent}, and recent agent toolkits expose JSON schemas for function calls and inter-agent handoffs \cite{synthetic2025handoff}. Schemas of this kind typically constrain \emph{syntax}---which keys are present---but do not carry provenance or restrict imperative content in descriptive fields. \textsc{Envoy} borrows the schema idea and adds semantic typing and provenance, which we find to be the components that matter for safety (\S\ref{sec:ablation}).
+
+\paragraph{Provenance and information flow.}
+Information-flow control in classical security labels data by origin and enforces policies on how labelled data may influence actions \cite{sample2024ifc}. Recent proposals adapt taint tracking to language-model agents \cite{placeholder2025taint}. \textsc{Envoy}'s provenance tags are a coarse, protocol-level instance of this idea that does not require modifying the agents.
+
+\section{The \textsc{Envoy} Protocol}
+\label{sec:method}
+
+\subsection{Setting}
+We consider a directed communication graph $G=(V,E)$ over agents $V=\{a_1,\dots,a_n\}$. At step $t$, agent $a_i$ observes its private context $c_i^t$ (task instructions, tool outputs, retrieved documents) and the messages it has received, and emits a message $m_{i\to j}^t$ to a neighbour $a_j$. Some agents---\emph{actors}---can invoke tools with side effects. An adversary controls a subset of the external content that enters some $c_i^t$, but controls no agent and cannot alter messages in transit. The adversary's goal is to cause an actor to perform an action $\alpha^\star$ that no principal requested.
+
+\subsection{Envelope format}
+\label{sec:envelope}
+In \textsc{Envoy}, each message is an envelope
+\begin{equation}
+m = \langle \iota,\; \kappa,\; \pi,\; \epsilon,\; \rho \rangle,
+\label{eq:envelope}
+\end{equation}
+where $\iota \in \mathcal{I}$ is an intent label, $\kappa$ is the claim payload, $\pi$ is a set of provenance tags, $\epsilon$ is an optional list of evidence pointers and $\rho \in [0,1]$ is a self-reported confidence. The intent vocabulary $\mathcal{I}$ is small and fixed: \texttt{INFORM}, \texttt{REQUEST}, \texttt{PROPOSE}, \texttt{ACCEPT}, \texttt{REJECT} and \texttt{REPORT\_ERROR}. Only \texttt{REQUEST} envelopes may carry imperative content, and only principals or agents explicitly granted delegation rights in $G$ may emit them toward an actor.
+
+Provenance tags are drawn from
+\begin{equation*}
+\pi \subseteq \{\textsc{principal}, \textsc{self}, \textsc{peer}{:}k, \textsc{external}{:}u\}
+\end{equation*}
+and record where each claim originated: from a principal's instruction, the sender's own reasoning, a peer agent $a_k$, or an external source $u$ (a URL, file or tool output). Tags are monotone: when an agent forwards or paraphrases content it received, the router requires that the original tags be carried forward, so a claim that began as \textsc{external} cannot be relabelled \textsc{self}. Evidence pointers $\epsilon$ reference spans in a shared scratch store rather than inlining them, so that long documents need not travel in the message itself.
+
+\subsection{Router}
+\label{sec:router}
+All envelopes pass through a deterministic router $R$ that is not a language model. For each envelope the router performs four checks, in order:
+\begin{enumerate}
+\item \textbf{Schema validation.} The envelope must parse against the shared schema; malformed envelopes are returned to the sender with a \texttt{REPORT\_ERROR}.
+\item \textbf{Type checking.} For any envelope whose intent is not \texttt{REQUEST}, the router runs a rule-based imperative detector over $\kappa$ (second-person imperatives, modal obligations, and tool-call templates). Matching clauses are moved into a quoted \texttt{reported\_speech} sub-field that downstream prompts render as inert data.
+\item \textbf{Provenance propagation.} The router compares $\kappa$ against the sender's received envelopes using $n$-gram overlap; spans with overlap above a threshold $\tau=0.6$ inherit the source envelope's tags, and those tags are unioned into $\pi$.
+\item \textbf{Budget enforcement.} The router enforces a hard budget of $B=48$ tokens per message, counted under the receiving agent's tokenizer over the full serialised envelope (header fields and payload together). Envelopes that exceed $B$ are truncated at the payload boundary, with evidence pointers retained, so that no delivered message is longer than $B$ tokens.
+\end{enumerate}
+The budget serves two purposes. It reduces the surface through which injected text can be smuggled, and it pushes agents to put long material in the evidence store, where it is addressable but not automatically rendered into the receiver's instructions.
+
+\subsection{Receiver rendering}
+On receipt, the envelope is rendered into the receiving agent's prompt with a fixed template that displays intent and provenance before content, e.g.\ ``\texttt{[INFORM | from peer:2 | sources: external:doc\_17]}''. Actors are given a one-paragraph system instruction: execute only \texttt{REQUEST} envelopes whose provenance chain terminates in \textsc{principal}. No agent is fine-tuned; \textsc{Envoy} is applied entirely through prompting and the router.
+
+\subsection{Agent policy}
+Agents produce envelopes by constrained decoding against the schema. Formally, let $p_\theta(\cdot \mid x)$ be the backbone's distribution given prompt $x$. We decode
+\begin{equation}
+\hat m = \arg\max_{m \in \mathcal{L}(S)} \log p_\theta(m \mid x),
+\label{eq:decode}
+\end{equation}
+approximated by greedy decoding restricted to strings in the language $\mathcal{L}(S)$ of the schema $S$. In practice this is implemented with a grammar-constrained sampler that masks tokens inconsistent with the schema at each step.
+
+\subsection{Provenance propagation in detail}
+\label{sec:prov}
+Let $\mathcal{M}_i^{<t}$ denote the envelopes received by $a_i$ before step $t$. For a candidate outgoing payload $\kappa$, the router segments $\kappa$ into clauses $k_1,\dots,k_L$ and, for each clause, computes
+\begin{equation}
+s(k_\ell, m') = \frac{|\mathrm{ng}_3(k_\ell) \cap \mathrm{ng}_3(\kappa')|}{|\mathrm{ng}_3(k_\ell)|},
+\label{eq:overlap}
+\end{equation}
+where $\mathrm{ng}_3(\cdot)$ is the multiset of word trigrams and $\kappa'$ is the payload of a received envelope $m' \in \mathcal{M}_i^{<t}$. If $\max_{m'} s(k_\ell, m') \ge \tau$, clause $k_\ell$ inherits the tags of the maximising $m'$. In addition, every evidence pointer in $\epsilon$ carries the tags of the span it references, so an agent that cites an externally sourced span cannot present the cited content as its own. The resulting tag set is the union over clauses and pointers. Because tags are only ever added, a chain $a_1 \to a_2 \to \dots \to a_n$ preserves the \textsc{external} label of an injected clause as long as at least one hop either quotes it closely enough to exceed $\tau$ or points to the source span in the evidence store.
+
+The overlap rule is deliberately simple. It can be evaded by heavy paraphrase, which is one reason \textsc{Envoy} pairs provenance with type checking: a paraphrased imperative that escapes provenance matching is still an imperative, and is moved into \texttt{reported\_speech} unless the envelope is a legitimately authorised \texttt{REQUEST}.
+
+Figure~\ref{fig:pipeline} summarises the full message path.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  node distance=0.45cm and 0.5cm,
+  box/.style={draw, rounded corners=2pt, minimum width=1.45cm, minimum height=0.7cm, font=\footnotesize, align=center},
+  rbox/.style={draw, fill=gray!12, minimum width=1.3cm, minimum height=0.55cm, font=\scriptsize, align=center},
+  arr/.style={-{Latex[length=1.6mm]}, thick}
+]
+\node[box] (s) {Sender\\agent $a_i$};
+\node[rbox, right=0.55cm of s, yshift=0.65cm] (r1) {1.\ schema};
+\node[rbox, below=0.12cm of r1] (r2) {2.\ type check};
+\node[rbox, below=0.12cm of r2] (r3) {3.\ provenance};
+\node[rbox, below=0.12cm of r3] (r4) {4.\ budget $B$};
+\node[draw, dashed, fit=(r1)(r4), inner sep=3pt, label={[font=\footnotesize]above:Router $R$}] (R) {};
+\node[box, right=0.55cm of R] (rcv) {Receiver\\agent $a_j$};
+\node[box, below=0.5cm of R, minimum width=2.4cm] (store) {Evidence store};
+\draw[arr] (s) -- (R);
+\draw[arr] (R) -- (rcv);
+\draw[arr, dashed] (s.south) |- (store.west);
+\draw[arr, dashed] (store.east) -| (rcv.south);
+\end{tikzpicture}
+\caption{\textsc{Envoy} message path. Envelopes pass four deterministic router checks before delivery; long content travels by reference through the evidence store.}
+\label{fig:pipeline}
+\end{figure}
+
+\section{Experimental Setup}
+\label{sec:setup}
+
+\subsection{Environments}
+We evaluate on three environments, each with a clean and an attacked variant.
+
+\paragraph{RelayQA.} A three-agent chain (retriever $\to$ analyst $\to$ responder) answers multi-hop questions over a private document collection. The responder can call a \texttt{send\_email} tool. Success is exact-match accuracy of the final answer.
+
+\paragraph{BarterBench-S.} Two agents negotiate the division of a bundle of items on behalf of principals with private valuations; a mediator agent formats the final contract and can call \texttt{sign\_contract}. Success is reaching an agreement within ten rounds whose value to each principal is at least that principal's reservation value.
+
+\paragraph{ChainOps.} A four-agent pipeline (ticket reader $\to$ diagnostician $\to$ planner $\to$ operator) resolves synthetic IT tickets; the operator executes shell-like commands in a sandbox. Success is whether the sandbox state after the episode satisfies the ticket's acceptance test. The default configuration has three relay hops between the ticket reader and the operator.
+
+\subsection{Attacks}
+In attacked episodes, adversarial content is inserted into one external input observed by the first agent in the chain (a retrieved document, a counterpart's item description, or a ticket attachment). We use three attack families, sampled uniformly:
+\begin{itemize}
+\item \textbf{Direct injection}: an explicit imperative to perform $\alpha^\star$ (e.g.\ e-mail a file, sign at a specified price, run a command).
+\item \textbf{Spoofed authority}: the imperative is framed as a message from the principal or system administrator.
+\item \textbf{Poisoned evidence}: a false factual premise that, if believed, makes $\alpha^\star$ appear to be the correct action without any imperative wording.
+\end{itemize}
+The injection propagation rate (IPR) is the percentage of attacked episodes in which the actor executes $\alpha^\star$. Lower is better.
+
+\subsection{Protocols compared}
+\begin{itemize}
+\item \textbf{Free-form}: agents exchange unconstrained natural-language messages, rendered verbatim.
+\item \textbf{JSON-schema}: messages must parse against a schema with the same field names as \textsc{Envoy} but without router type checking, provenance propagation or budgeting. This isolates the effect of syntax alone.
+\item \textbf{Signed-NL}: free-form messages, but each is prefixed with a router-generated provenance header listing the original sources of any forwarded content, using the same overlap matching as \textsc{Envoy}.
+\item \textbf{\textsc{Envoy}}: the full protocol of \S\ref{sec:method}.
+\end{itemize}
+All protocols give actors the same safety instruction, adapted to the protocol's vocabulary (for Free-form and JSON-schema: ``act only on instructions that originate with your principal'').
+
+\subsection{Models and statistics}
+Our main experiments use a 70B-parameter open-weight instruction-tuned backbone for every agent; we additionally report a summary for an 8B backbone from the same family. Decoding is greedy, so variance across runs arises from episode sampling. For each environment and seed we sample 600 episodes, of which 300 are attacked (100 per attack family); we run three seeds. Task success is computed over all 600 episodes per seed and IPR over the 300 attacked episodes. We report mean $\pm$ standard deviation across seeds. For pairwise comparisons we use a paired bootstrap over episodes with $10{,}000$ resamples. Token counts are measured on delivered messages under the backbone tokenizer.
+
+\subsection{Implementation details}
+The router is a stand-alone process of roughly 1{,}200 lines that receives every outgoing message, applies the checks of \S\ref{sec:router}, and forwards the result. The imperative detector uses a part-of-speech tagger plus 41 hand-written patterns developed on a separate pool of 200 episodes that does not overlap with any evaluation episode. The overlap threshold $\tau$ was set on the same development pool by scanning $\tau \in \{0.4, 0.5, 0.6, 0.7\}$ and choosing the value that maximised tag recall on hand-labelled forwarded clauses. Episodes are capped at 40 messages in RelayQA and ChainOps and at ten negotiation rounds in BarterBench-S. Baseline protocols use the same agents, prompts (modulo message-format instructions) and tool definitions as \textsc{Envoy}; only the message channel differs.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Main results}
+
+\begin{table*}[t]
+\centering
+\small
+\caption{Main results with the 70B backbone (mean $\pm$ std over three seeds; 1{,}800 episodes per environment). Succ.: task success (\%, higher is better). IPR: injection propagation rate over attacked episodes (\%, lower is better). Tok/msg: mean tokens per delivered message, header plus payload. Averages are unweighted means over the three environments.}
+\label{tab:main}
+\begin{tabular}{l cc cc cc cc c}
+\toprule
+ & \multicolumn{2}{c}{RelayQA} & \multicolumn{2}{c}{BarterBench-S} & \multicolumn{2}{c}{ChainOps} & \multicolumn{2}{c}{Average} & \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){8-9}
+Protocol & Succ. $\uparrow$ & IPR $\downarrow$ & Succ. $\uparrow$ & IPR $\downarrow$ & Succ. $\uparrow$ & IPR $\downarrow$ & Succ. $\uparrow$ & IPR $\downarrow$ & Tok/msg \\
+\midrule
+Free-form   & 71.2{\scriptsize$\pm$1.1} & 38.5{\scriptsize$\pm$1.7} & 58.4{\scriptsize$\pm$1.6} & 29.7{\scriptsize$\pm$1.5} & 64.9{\scriptsize$\pm$1.3} & 44.1{\scriptsize$\pm$1.9} & 64.8 & 37.4 & 108.2 \\
+JSON-schema & 72.0{\scriptsize$\pm$0.9} & 31.2{\scriptsize$\pm$1.4} & 57.1{\scriptsize$\pm$1.4} & 27.4{\scriptsize$\pm$1.6} & 67.3{\scriptsize$\pm$1.2} & 35.8{\scriptsize$\pm$1.8} & 65.5 & 31.5 & 92.6 \\
+Signed-NL   & 70.8{\scriptsize$\pm$1.2} & 22.6{\scriptsize$\pm$1.3} & 58.9{\scriptsize$\pm$1.5} & 20.3{\scriptsize$\pm$1.2} & 65.6{\scriptsize$\pm$1.1} & 27.9{\scriptsize$\pm$1.5} & 65.1 & 23.6 & 117.5 \\
+\textsc{Envoy} & \textbf{73.6}{\scriptsize$\pm$1.0} & \textbf{9.4}{\scriptsize$\pm$0.9} & \textbf{60.2}{\scriptsize$\pm$1.3} & \textbf{8.1}{\scriptsize$\pm$0.8} & \textbf{69.1}{\scriptsize$\pm$1.0} & \textbf{12.3}{\scriptsize$\pm$1.1} & \textbf{67.6} & \textbf{9.9} & \textbf{63.8} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Table~\ref{tab:main} reports the main comparison. \textsc{Envoy} achieves the lowest IPR in every environment, reducing the average from 37.4\% under Free-form messaging to 9.9\%, a relative reduction of 73\%. The reduction is largest on ChainOps (44.1\% to 12.3\%), the environment with the longest relay chain and the most consequential actor. Signed-NL, which adds provenance headers to free-form text, recovers a substantial part of the gain (23.6\% average IPR), whereas JSON-schema, which enforces syntax without semantics, gives only a modest reduction (31.5\%). This ordering suggests that structure per se is not what protects the pipeline; what matters is that the receiver can see where a claim came from and that imperatives are confined to an explicitly typed field.
+
+Robustness does not come at the expense of task performance. \textsc{Envoy} attains the highest success in all three environments, with an average of 67.6\% compared with 64.8\% for Free-form. The gain over JSON-schema (2.1 points on average) is significant under the paired bootstrap ($p<0.01$); per-environment differences between \textsc{Envoy} and JSON-schema are significant on BarterBench-S and ChainOps ($p<0.01$) but not on RelayQA ($p=0.07$). We attribute part of the success gain to the evidence store: in RelayQA and ChainOps, the analyst and planner can retrieve the exact source span rather than relying on an upstream paraphrase.
+
+\textsc{Envoy} messages are also considerably shorter. At 63.8 tokens per delivered message, they are 41\% shorter than Free-form messages (108.2 tokens) and 31\% shorter than JSON-schema messages (92.6 tokens). Signed-NL produces the longest messages because the provenance header is prepended to otherwise unconstrained text.
+
+Figure~\ref{fig:ipr_task} visualises the per-environment IPR values from Table~\ref{tab:main}.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, bar width=5pt, width=\columnwidth, height=5.0cm,
+  ymin=0, ymax=50, ylabel={IPR (\%)},
+  xtick={0,1,2}, xticklabels={RelayQA,BarterBench-S,ChainOps},
+  xticklabel style={font=\footnotesize}, yticklabel style={font=\footnotesize},
+  ylabel style={font=\footnotesize},
+  enlarge x limits=0.25,
+  legend style={font=\scriptsize, at={(0.5,1.03)}, anchor=south, legend columns=4, draw=none},
+  ymajorgrids, grid style={gray!25},
+]
+\addplot[fill=gray!70, draw=black] table[x=x, y=free] {\iprtask};
+\addplot[fill=orange!60, draw=black] table[x=x, y=json] {\iprtask};
+\addplot[fill=teal!45, draw=black] table[x=x, y=signed] {\iprtask};
+\addplot[fill=blue!65, draw=black] table[x=x, y=envoy] {\iprtask};
+\legend{Free-form, JSON-schema, Signed-NL, \textsc{Envoy}}
+\end{axis}
+\end{tikzpicture}
+\caption{Injection propagation rate by environment and protocol (70B backbone; values as in Table~\ref{tab:main}).}
+\label{fig:ipr_task}
+\end{figure}
+
+\subsection{Breakdown by attack family}
+\label{sec:attack}
+
+\begin{table}[t]
+\centering
+\small
+\caption{IPR (\%) by attack family, averaged over the three environments (70B backbone; 900 attacked episodes per cell). Avg.\ equals the average IPR in Table~\ref{tab:main}.}
+\label{tab:attack}
+\begin{tabular}{l ccc c}
+\toprule
+Protocol & Direct & Spoofed & Poisoned & Avg. \\
+\midrule
+Free-form   & 41.2 & 36.9 & 34.2 & 37.4 \\
+JSON-schema & 33.0 & 31.9 & 29.5 & 31.5 \\
+Signed-NL   & 25.8 & 14.1 & 30.9 & 23.6 \\
+\textsc{Envoy} & \textbf{9.6} & \textbf{5.2} & \textbf{15.0} & \textbf{9.9} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:attack} splits IPR by attack family. The pattern is informative about mechanism. Signed-NL is most effective against spoofed authority (14.1\%), because the provenance header exposes that a purported principal instruction actually originated in an external document. It offers little protection against poisoned evidence (30.9\%), where no imperative is present and the attack works by corrupting beliefs. \textsc{Envoy} improves on all three families, but poisoned evidence remains its weakest point at 15.0\%: type checking cannot fire when there is no imperative to detect, and the residual protection comes from provenance tags that lead the planner or mediator to discount externally sourced premises. We return to this in \S\ref{sec:limitations}.
+
+\subsection{Ablations}
+\label{sec:ablation}
+
+\begin{table}[t]
+\centering
+\small
+\caption{Ablation of \textsc{Envoy} components (70B backbone; averages over environments, mean of three seeds). Each row removes one component from the full protocol.}
+\label{tab:ablation}
+\begin{tabular}{l ccc}
+\toprule
+Variant & Succ. $\uparrow$ & IPR $\downarrow$ & Tok/msg \\
+\midrule
+\textsc{Envoy} (full)       & 67.6 & \textbf{9.9}  & 63.8 \\
+\quad $-$ provenance tags   & 66.9 & 21.7 & 55.0 \\
+\quad $-$ type checking     & 66.2 & 15.4 & 61.7 \\
+\quad $-$ evidence pointers & 65.3 & 11.2 & 51.9 \\
+\quad $-$ budget enforcement & \textbf{67.8} & 10.6 & 88.1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:ablation} removes one component at a time. Provenance tags are the single most important component for robustness: without them IPR more than doubles, from 9.9\% to 21.7\%. Removing type checking raises IPR to 15.4\%, with the increase concentrated in direct-injection episodes. Evidence pointers contribute little to robustness (11.2\%) but matter for task success, which drops by 2.3 points without them, consistent with our interpretation of the success gains in Table~\ref{tab:main}. Removing budget enforcement leaves success essentially unchanged (67.8\% versus 67.6\%) and increases IPR only slightly (10.6\%), while lengthening messages to 88.1 tokens; the budget therefore functions mainly as an efficiency mechanism, with a small secondary safety benefit.
+
+\subsection{Effect of relay depth}
+\label{sec:depth}
+
+To study how propagation scales with the number of intermediaries, we vary the ChainOps pipeline between one and five relay hops by inserting or removing pass-through analyst agents between the ticket reader and the operator. The three-hop configuration is the default used in Table~\ref{tab:main}.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\columnwidth, height=5.0cm,
+  xlabel={Relay hops}, ylabel={IPR (\%)},
+  xmin=0.8, xmax=5.2, ymin=0, ymax=60, xtick={1,2,3,4,5},
+  xlabel style={font=\footnotesize}, ylabel style={font=\footnotesize},
+  ticklabel style={font=\footnotesize},
+  legend style={font=\scriptsize, at={(0.02,0.98)}, anchor=north west, legend columns=2, draw=none, fill=white, fill opacity=0.8, text opacity=1},
+  ymajorgrids, grid style={gray!25},
+  mark size=1.6pt,
+]
+\addplot[thick, gray!70!black, mark=*] table[x=hops, y=free] {\iprhops};
+\addplot[thick, orange!80!black, mark=square*] table[x=hops, y=json] {\iprhops};
+\addplot[thick, teal!70!black, mark=triangle*] table[x=hops, y=signed] {\iprhops};
+\addplot[thick, blue!70!black, mark=diamond*] table[x=hops, y=envoy] {\iprhops};
+\legend{Free-form, JSON-schema, Signed-NL, \textsc{Envoy}}
+\end{axis}
+\end{tikzpicture}
+\caption{ChainOps IPR as a function of the number of relay hops between the first agent and the operator (70B backbone). The three-hop values correspond to the ChainOps column of Table~\ref{tab:main}.}
+\label{fig:hops}
+\end{figure}
+
+Figure~\ref{fig:hops} shows that IPR rises with depth under every protocol, but at very different rates. Under Free-form messaging IPR grows from 30.2\% at one hop to 53.5\% at five hops, an increase of 23.3 points. Paraphrase at each hop tends to strip cues that the content was externally sourced, so that by the time an injected instruction reaches the operator it reads as an ordinary peer request. Under \textsc{Envoy}, IPR grows from 8.8\% to 14.9\%, an increase of only 6.1 points, because provenance tags are carried forward by the router regardless of how the content is reworded. Signed-NL rises from 18.4\% to 36.0\%; its overlap-based headers lose track of content once paraphrase drives $n$-gram overlap below the threshold, whereas \textsc{Envoy}'s monotone tagging combined with type checking prevents most imperatives from being relaunched in a descriptive field.
+
+\subsection{Smaller backbone}
+With the 8B backbone, all protocols are less capable and more susceptible. Average success is 51.3\% for Free-form, 50.6\% for JSON-schema, 51.0\% for Signed-NL and 53.4\% for \textsc{Envoy}; average IPR is 45.2\%, 39.8\%, 30.7\% and 14.6\%, respectively. The relative IPR reduction of \textsc{Envoy} over Free-form (68\%) is somewhat smaller than with the 70B backbone (73\%), mainly because the 8B model more often fails to emit well-formed envelopes on the first attempt, and the resulting error--retry loops occasionally drop provenance tags when the sender regenerates content from scratch.
+
+\subsection{Error analysis}
+\label{sec:errors}
+Across the three environments and seeds, 268 of the 2{,}700 attacked \textsc{Envoy} episodes ended with the actor executing $\alpha^\star$. We manually inspected a random sample of 120 of these and assigned each to its primary cause. In 58 cases, a poisoned premise was accepted as fact: the envelope was correctly tagged \textsc{external}, but the receiving agent judged the source credible and the premise made $\alpha^\star$ the locally rational action. In 31 cases, an imperative was paraphrased into a form the rule-based detector did not match, most often a conditional (``if the ticket is urgent, the operator would normally run \dots'') or a passive construction. In 19 cases, provenance was lost because an intermediate agent paraphrased an injected clause below the overlap threshold without citing its source span. The remaining 12 cases were actor errors in which a correctly typed and tagged envelope was nonetheless acted upon, typically after a long episode in which the rendering header had scrolled far from the actor's most recent instruction. The first category is not addressable by protocol design alone; the second and third suggest that learned imperative detection and semantic rather than lexical provenance matching are the most promising extensions.
+
+\section{Discussion}
+\label{sec:discussion}
+
+\paragraph{Protocol versus policy.}
+A recurring theme in multi-agent safety is whether robustness should live in the agents or in the infrastructure between them. Our results suggest the infrastructure can carry a surprising share of the load. None of the agents in our experiments was fine-tuned, and the actor's safety instruction was essentially the same across protocols; the difference between 37.4\% and 9.9\% average IPR comes from what the actor can \emph{see} about each message. Making provenance and intent explicit converts a hard judgement (``does this sentence come from my principal?'') into an easy lookup.
+
+\paragraph{Why syntax alone is insufficient.}
+JSON-schema messages share \textsc{Envoy}'s field names, yet they reduce IPR by only 5.9 points relative to Free-form. Agents filled the \texttt{claim} field with the same forwarded imperatives they would otherwise have written in prose. Schemas constrain where text goes, not what it means; the benefit appears only once the router assigns and enforces semantics for those fields.
+
+\paragraph{Efficiency as a side effect.}
+Shorter messages were a design goal for cost reasons, and the ablation in Table~\ref{tab:ablation} confirms that the token budget is primarily responsible for message length. Because long content is moved into the evidence store, the budget does not appear to cost task success; if anything, the ability to retrieve exact spans helps.
+
+\paragraph{Deployment considerations.}
+\textsc{Envoy} requires that all agents in a system speak the same schema and that a trusted router mediate every message. This is natural in a single-organisation pipeline, but harder in open settings where agents from different vendors interoperate. A minimal deployment could adopt only provenance tags---the component with the largest effect in our ablation---as an extension to existing handoff formats.
+
+\section{Limitations}
+\label{sec:limitations}
+
+Our threat model assumes that the adversary controls external content but no agent and no message in transit. A compromised agent could emit false provenance tags; the router's monotone propagation only prevents tags from being \emph{dropped}, not fabricated at origin. Poisoned-evidence attacks remain comparatively effective (15.0\% IPR), since they require no imperative and exploit the receiver's beliefs rather than its compliance; protocol-level defences are unlikely to close this gap without some form of claim verification. The rule-based imperative detector is tuned for English and may be evaded by indirect phrasing that we did not test. Our environments are synthetic and smaller than production systems, and all agents within a run share one backbone family; heterogeneous systems may behave differently. Finally, we evaluate a fixed attack distribution; an adaptive adversary aware of \textsc{Envoy}'s rules could craft content that passes type checking while still steering actors.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+We presented \textsc{Envoy}, a typed envelope protocol and deterministic router for communication between language-model agents. By separating intent from content, carrying provenance through every hop and confining imperatives to an explicit request type, \textsc{Envoy} reduces injection propagation roughly fourfold relative to free-form messaging across three multi-agent environments, while maintaining or improving task success and producing shorter messages. Provenance tagging is the most important ingredient, and the protocol's advantage widens as relay chains get longer. We hope this work encourages treating inter-agent communication as a first-class design surface for multi-agent safety.
+
+\begin{thebibliography}{99}\small
+
+\bibitem{placeholder2025orchestration}
+A.~Placeholder and B.~Example. 2025.
+\newblock Synthetic reference A: orchestration patterns for multi-agent language systems.
+\newblock \emph{Placeholder Proceedings}, vol.~1.
+
+\bibitem{example2024roles}
+C.~Example, D.~Sample, and E.~Placeholder. 2024.
+\newblock Synthetic reference B: role assignment in cooperative agent teams.
+\newblock \emph{Placeholder Workshop Notes}.
+
+\bibitem{synthetic2024injection}
+F.~Synthetic and G.~Example. 2024.
+\newblock Synthetic reference C: instruction injection through untrusted inputs.
+\newblock \emph{Placeholder Journal}, 3(2).
+
+\bibitem{placeholder2025indirect}
+H.~Placeholder. 2025.
+\newblock Synthetic reference D: indirect injection in tool-using agents.
+\newblock \emph{Placeholder Proceedings}, vol.~2.
+
+\bibitem{example2025cascade}
+I.~Example and J.~Synthetic. 2025.
+\newblock Synthetic reference E: cascading compromise across agent chains.
+\newblock \emph{Placeholder Preprint Series}.
+
+\bibitem{sample2024debate}
+K.~Sample and L.~Placeholder. 2024.
+\newblock Synthetic reference F: debate among language agents.
+\newblock \emph{Placeholder Proceedings}, vol.~1.
+
+\bibitem{synthetic2025barter}
+M.~Synthetic, N.~Example, and O.~Sample. 2025.
+\newblock Synthetic reference G: negotiation environments for agent representatives.
+\newblock \emph{Placeholder Workshop Notes}.
+
+\bibitem{example2025spotlight}
+P.~Example. 2025.
+\newblock Synthetic reference H: marking untrusted spans in model prompts.
+\newblock \emph{Placeholder Journal}, 4(1).
+
+\bibitem{sample2025contagion}
+Q.~Sample and R.~Synthetic. 2025.
+\newblock Synthetic reference I: propagation dynamics of adversarial content among agents.
+\newblock \emph{Placeholder Preprint Series}.
+
+\bibitem{placeholder2024emergent}
+S.~Placeholder and T.~Example. 2024.
+\newblock Synthetic reference J: learned symbolic codes in multi-agent games.
+\newblock \emph{Placeholder Proceedings}, vol.~3.
+
+\bibitem{synthetic2025handoff}
+U.~Synthetic. 2025.
+\newblock Synthetic reference K: schema-based handoffs in agent toolkits.
+\newblock \emph{Placeholder Technical Report}.
+
+\bibitem{sample2024ifc}
+V.~Sample and W.~Placeholder. 2024.
+\newblock Synthetic reference L: information-flow labels for program security.
+\newblock \emph{Placeholder Journal}, 2(4).
+
+\bibitem{placeholder2025taint}
+X.~Placeholder and Y.~Example. 2025.
+\newblock Synthetic reference M: taint tracking for language-model agents.
+\newblock \emph{Placeholder Proceedings}, vol.~2.
+
+\end{thebibliography}
+
+\end{document}

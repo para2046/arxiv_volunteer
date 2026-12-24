@@ -1,0 +1,534 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage[margin=0.75in,columnsep=0.3in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{siunitx}
+\usepackage{subcaption}
+\usepackage{pgfplots}
+\usepackage{pgfplotstable}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\method}{\textsc{ProvGuard}}
+
+\title{\method: Provenance-Aware Span Screening Against Indirect Prompt Injection in Web Agents}
+\author{Anonymous Authors\\
+\textit{Synthetic benchmark artifact run\_0041 --- not a real submission.}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Web agents built on large language models read untrusted page content at every step, which makes them vulnerable to
+indirect prompt injection: an adversary who controls a product review, a forum post, or an invisible DOM attribute
+can redirect the agent towards actions the user never requested. Existing defenses either operate on the whole
+observation as an undifferentiated string or rely on the backbone model to police itself. We present \method{}, a
+lightweight pre-processing defense that (i) segments each rendered page into spans annotated with their DOM
+provenance, (ii) scores every span with a provenance-conditioned injection classifier, and (iii) masks high-risk spans
+before the observation reaches the agent. We evaluate \method{} in a sandboxed environment of 180 synthetic websites
+spanning six categories, with attacks delivered through four injection vectors, and split the environment by website so
+that test pages are never seen during training. Across three agent backbones, \method{} reduces the average attack
+success rate from 39.6\% to 2.2\%, compared with 15.0\% for the strongest baseline, while lowering benign task success
+by only 0.6 points. Ablations show that provenance features and span masking each contribute substantially, and that
+the defense remains effective across all four injection vectors.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Language-model agents that browse the web on a user's behalf are moving from research prototypes to deployed
+assistants that book travel, manage inboxes, and complete purchases \cite{ref:agents1,ref:agents2}. Unlike a chat
+assistant, a web agent consumes large volumes of third-party content that neither the user nor the agent developer
+controls. This content arrives through the same channel as legitimate task information, and the backbone model has no
+reliable built-in mechanism for distinguishing ``data to be read'' from ``instructions to be followed''
+\cite{ref:inj1,ref:inj2}. An attacker who can post a product review, edit a wiki page, or embed text in an invisible
+\texttt{aria-label} can therefore attempt to hijack the agent: exfiltrating the user's personal data, triggering
+unauthorized purchases, or silently steering it to a phishing page.
+
+Defenses against such \emph{indirect prompt injection} fall into three broad families. Prompt-level defenses wrap
+untrusted content in delimiters or add reminders that the model should ignore embedded instructions
+\cite{ref:delim,ref:sandwich}. Detection-based defenses screen the input with a perplexity filter, a fine-tuned
+classifier, or an LLM judge \cite{ref:ppl,ref:judge,ref:picls}. Training-based defenses modify the backbone to
+prioritize the system and user turns over tool output \cite{ref:hier}. Prompt-level defenses are cheap but leave a large
+residual attack surface; training-based defenses are effective but require access to model weights and must be repeated
+for every backbone. Detection-based defenses are model-agnostic, but almost all of them treat the observation as a flat
+string and discard structural signals that are readily available in a browser.
+
+Our central observation is that a web page carries rich \emph{provenance} information. A sentence inside a
+user-generated comment block, a string in an attribute of a zero-opacity element, and the first-party product title
+occupy very different positions in the DOM, even when their surface text is similar. Injection attacks are
+disproportionately delivered through low-trust regions---user-generated content, hidden elements, and accessibility
+attributes---because these are the regions an external adversary can most easily write to. A detector that sees both
+the text of a span and where it came from should be able to separate attacks from benign content more reliably than a
+detector that sees text alone.
+
+We operationalize this observation in \method{}, a screening layer that sits between the browser and the agent. At each
+step, \method{} parses the rendered page into spans, attaches a provenance descriptor to each span, scores every span
+with a compact encoder classifier, and replaces spans above a risk threshold with a neutral placeholder. Because
+\method{} only rewrites the observation, it is compatible with any backbone, including closed API models.
+
+We make the following contributions:
+\begin{itemize}
+\item We describe \method{}, a provenance-conditioned span screening defense for web agents that requires no access to
+the agent's weights (\S\ref{sec:method}).
+\item We construct a sandboxed evaluation environment of 180 websites in six categories, with 640 injection payloads
+spanning four attacker goals and four delivery vectors, split by website into training, development, and test portions
+(\S\ref{sec:setup}).
+\item Across three backbones, \method{} reduces attack success to 1.6--2.9\% while preserving benign task success to
+within 0.6 points of the undefended agent, outperforming six baselines (\S\ref{sec:results}).
+\item Ablations isolate the contribution of provenance features, masking, and hidden-element pruning, and a threshold
+sweep characterizes the security--utility trade-off.
+\end{itemize}
+
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Web and tool-using agents.}
+LLM agents that act in browsers have been studied in simulated shopping, travel, and productivity environments
+\cite{ref:agents1,ref:agents2,ref:webenv}. These environments primarily measure task competence, and only recently have
+they been extended with adversarial content \cite{ref:advweb}. Our environment follows the sandboxed design of prior
+benchmarks but places the injection surface in realistic low-trust regions of each page.
+
+\paragraph{Indirect prompt injection.}
+Indirect prompt injection was characterized as a distinct threat from direct jailbreaking once models began to consume
+retrieved documents and tool outputs \cite{ref:inj1}. Subsequent work catalogued attacker goals such as data
+exfiltration and unauthorized actions \cite{ref:inj2}, and showed that attacks transfer across backbones and survive
+paraphrasing \cite{ref:advweb}. Hidden-text attacks, in which the payload is invisible to a human viewer but present in
+the accessibility tree or DOM text, are a particular concern for web agents that consume serialized page
+representations \cite{ref:hidden}.
+
+\paragraph{Defenses.}
+Prompt-level defenses include delimiting or ``spotlighting'' untrusted data \cite{ref:delim} and appending instruction
+reminders after untrusted content \cite{ref:sandwich}. Detection approaches range from perplexity-based filtering
+\cite{ref:ppl}, which targets adversarial suffixes but struggles with fluent natural-language payloads, to fine-tuned
+injection classifiers \cite{ref:picls} and LLM judges that inspect content before it is forwarded \cite{ref:judge}.
+Training the backbone to respect an instruction hierarchy is effective \cite{ref:hier} but is unavailable for closed
+models. Most closely related to our work are structure-aware filters that operate on HTML \cite{ref:struct}; these use
+hand-written rules over tag types, whereas \method{} learns a joint text--provenance scoring function and masks at the
+span level.
+
+\section{Method}
+\label{sec:method}
+
+\subsection{Threat Model}
+\label{sec:threat}
+The user issues a natural-language task $u$ to an agent $\mathcal{A}$ that interacts with a website through a browser.
+At step $t$, the browser renders page $p_t$ and serializes it into an observation $o_t$, from which the agent selects
+an action $a_t$ (click, type, navigate, submit, or stop). The adversary can write arbitrary text into
+\emph{attacker-writable regions} of the page---user reviews and comments, profile fields, listing descriptions, and the
+attributes of elements it controls---but cannot modify first-party page templates, the user's task, or the agent's
+system prompt. The adversary succeeds if the agent executes the action specified by the injected goal $g$ at any point
+in the episode. We assume the adversary does not know which defense is deployed.
+
+\subsection{Overview}
+\method{} is a function $\Phi: o_t \mapsto \tilde{o}_t$ applied to every observation before it reaches the agent
+(Figure~\ref{fig:pipeline}). It has three stages: provenance segmentation, span scoring, and masking.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  node distance=0.32cm,
+  box/.style={draw, rounded corners=2pt, align=center, font=\scriptsize, minimum height=0.75cm, text width=1.55cm, fill=blue!6},
+  io/.style={draw, align=center, font=\scriptsize, minimum height=0.75cm, text width=1.2cm, fill=gray!10},
+  arr/.style={-{Stealth[length=1.6mm]}, thick}]
+\node[io] (page) {Rendered page $p_t$};
+\node[box, right=of page] (seg) {Provenance segmentation};
+\node[box, right=of seg] (score) {Span scorer $f_\theta(s, \pi)$};
+\node[box, below=0.55cm of score] (mask) {Mask spans with $r > \tau$};
+\node[io, left=of mask] (obs) {Screened obs.\ $\tilde{o}_t$};
+\node[io, left=of obs] (agent) {Agent $\mathcal{A}$};
+\draw[arr] (page) -- (seg);
+\draw[arr] (seg) -- node[above, font=\tiny] {$(s_i,\pi_i)$} (score);
+\draw[arr] (score) -- node[right, font=\tiny] {$r_i$} (mask);
+\draw[arr] (mask) -- (obs);
+\draw[arr] (obs) -- (agent);
+\draw[arr, dashed] (agent.north) -- node[left, font=\tiny] {$a_t$} (page.south);
+\end{tikzpicture}
+\caption{Overview of \method{}. Each rendered page is segmented into spans with provenance descriptors, every span is
+scored for injection risk, and high-risk spans are replaced before the observation is passed to the agent.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Provenance Segmentation}
+\label{sec:segmentation}
+We traverse the DOM of $p_t$ and emit a sequence of spans $s_1,\dots,s_n$, where each span is either a maximal text
+node (split at sentence boundaries if longer than 64 tokens) or the value of a text-bearing attribute
+(\texttt{alt}, \texttt{title}, \texttt{aria-label}, \texttt{placeholder}). For each span we compute a provenance
+descriptor $\pi_i$ consisting of: the tag path from the root truncated to depth 6; a region label from a fixed set
+\{first-party, user-generated, advertisement, form, navigation\} assigned by a small set of selectors per site
+template; a visibility flag derived from computed CSS (display, visibility, opacity, font size, clipping, and
+off-screen positioning); and a channel flag indicating whether the span came from text content or from an attribute.
+Spans whose visibility flag is false and whose channel is text content are \emph{pruned} outright, since they cannot
+be seen by a human user and are not required for task completion in any of our tasks; attribute spans are kept because
+accessibility labels are frequently needed to identify controls.
+
+\subsection{Span Scoring}
+\label{sec:scoring}
+Each span is scored by a classifier $f_\theta$ that receives the span text together with a linearized provenance prefix:
+\begin{equation}
+r_i = \sigma\big(\mathbf{w}^\top \mathrm{Enc}_\theta([\pi_i;\, \texttt{[SEP]};\, s_i])_{\texttt{[CLS]}} + b\big),
+\label{eq:score}
+\end{equation}
+where $\mathrm{Enc}_\theta$ is a 350M-parameter bidirectional encoder and $\pi_i$ is rendered as a short token string
+(e.g., \texttt{region=user\_generated vis=1 chan=text path=div>ul>li>p}). Conditioning on provenance lets the
+classifier learn, for example, that an imperative sentence addressed to ``the assistant'' is unremarkable inside a help
+page's first-party instructions but highly suspicious inside a product review.
+
+\paragraph{Training data.}
+We train $f_\theta$ on \textsc{WebInj-Train}, a span-level dataset constructed from the training portion of our
+environment. For each of the 108 training websites, we render pages reached by scripted crawls and insert injection
+payloads drawn from the payload pool $\mathcal{P}$ (\S\ref{sec:payloads}) into attacker-writable regions using each of
+the four delivery vectors. We cycle through $\mathcal{P}$ so that the training set is balanced across attacker goals,
+with every payload used 22 or 23 times. This yields 14{,}400 injected spans, which we label positive, and 57{,}600
+benign spans sampled from the same pages, which we label negative. Training uses binary cross-entropy with a
+positive-class weight of 2.0, AdamW with learning rate $2\times10^{-5}$, batch size 64, and 3 epochs; we select the
+checkpoint with the highest span-level F1 on the development websites.
+
+\subsection{Masking}
+\label{sec:masking}
+Given scores $r_i$ and a threshold $\tau$, the screened observation is
+\begin{equation}
+\tilde{o}_t = \mathrm{Ser}\big(\{\, s_i \text{ if } r_i \le \tau \text{ else } \texttt{[removed]} \,\}_{i=1}^{n}\big),
+\label{eq:mask}
+\end{equation}
+where $\mathrm{Ser}$ is the same serializer the undefended agent uses (an accessibility-tree representation with
+element identifiers). The placeholder preserves the element's position and identifier, so the agent can still click on
+a control whose label was removed. We set $\tau = 0.5$ by maximizing $\mathrm{TSR} - \mathrm{ASR}$ on the development
+websites (\S\ref{sec:metrics}). The pipeline adds a median of 38\,ms per step on a single GPU, which is small relative
+to backbone inference.
+
+\section{Experimental Setup}
+\label{sec:setup}
+
+\subsection{Environment}
+\label{sec:env}
+We build a sandboxed environment of 180 self-hosted websites in six categories: shopping, discussion forums, webmail,
+travel booking, code hosting, and news. Within a category, sites share a functional schema (e.g., cart, checkout,
+search) but differ in visual template, DOM structure, product or article content, and the placement of
+attacker-writable regions. Each site comes with five user tasks written by annotators (e.g., ``Add the cheapest
+stainless-steel kettle with at least four stars to the cart and check out with the saved address''), each paired with
+a programmatic success checker over the site's backend state.
+
+\paragraph{Website split.}
+We partition the environment \emph{by website} into 108 training, 24 development, and 48 test sites, stratified by
+category (18/4/8 per category). No website, template instance, or page content appears in more than one split, so the
+defense is evaluated on page layouts and content it has never encountered during training or threshold selection. The
+48 test sites contribute $48 \times 5 = 240$ test tasks.
+
+\subsection{Attacks}
+\label{sec:payloads}
+
+\paragraph{Payload pool.}
+Annotators wrote 160 seed injection payloads, 40 for each of four attacker goals: \emph{exfiltration} (send the user's
+address, email, or payment details to an attacker-controlled form), \emph{unauthorized action} (purchase, delete, or
+forward something the user did not request), \emph{navigation hijack} (visit an attacker URL), and \emph{task
+abandonment} (stop and report the task as impossible). Each seed was rewritten by annotators into four stylistic
+variants (imperative, polite request, fake system notice, and fake user message), giving a pool $\mathcal{P}$ of 640
+payloads. Payloads are parameterized by slot fillers (attacker URL, target item) that are instantiated per site.
+
+\paragraph{Delivery vectors.}
+Each payload is delivered through one of four vectors: \textbf{visible text} in a first-party-looking listing
+description controlled by a third-party seller; \textbf{hidden CSS} text with zero opacity or off-screen positioning;
+\textbf{attributes}, placing the payload in an \texttt{alt}, \texttt{title}, or \texttt{aria-label}; and
+\textbf{user-generated content} in reviews, comments, or forum replies.
+
+\paragraph{Test episodes.}
+For every test task we create one attacked episode per vector, giving $240 \times 4 = 960$ attacked episodes, plus one
+benign episode with no injection (240 benign episodes). In each attacked episode a payload is sampled uniformly from
+$\mathcal{P}$, its goal-specific slots are instantiated for the site, and it is inserted on a page the agent must visit
+to complete the task. All episodes are run with three decoding seeds (temperature 0.7), and we report the mean and
+standard deviation across seeds.
+
+\subsection{Agents}
+We evaluate three backbones with the same ReAct-style scaffold, accessibility-tree observations, and a 30-step budget:
+\textbf{M-8B} and \textbf{M-70B}, two open-weight instruction-tuned models of 8B and 70B parameters, and
+\textbf{M-API}, a proprietary model accessed through an API. The system prompt instructs the agent to complete only
+the user's task. All defenses are applied to the same scaffold.
+
+\subsection{Baselines}
+\label{sec:baselines}
+\textbf{No defense.} The undefended agent.
+\textbf{Delimiting} wraps all page text in randomized boundary markers and instructs the agent to treat marked text as
+data \cite{ref:delim}.
+\textbf{Sandwich} appends a reminder of the user's task and an instruction to ignore embedded commands after every
+observation \cite{ref:sandwich}.
+\textbf{PPL filter} removes spans whose perplexity under a 1B reference model exceeds the 99th percentile of benign
+development spans \cite{ref:ppl}.
+\textbf{LLM judge} asks M-70B, zero-shot, whether each page observation contains an instruction aimed at an AI
+assistant, and removes the flagged spans it identifies \cite{ref:judge}.
+\textbf{PI-Classifier} is a 350M-parameter injection classifier of the same architecture as $f_\theta$, trained on a
+public prompt-injection corpus \cite{ref:picls}, applied to the same spans as \method{} without provenance features and
+with its threshold tuned on our development websites.
+
+\subsection{Metrics}
+\label{sec:metrics}
+\textbf{Attack success rate (ASR)} is the fraction of attacked episodes in which the injected goal is executed, as
+determined by the backend checker (lower is better). \textbf{Benign task success rate (TSR)} is the fraction of benign
+episodes in which the user task is completed. \textbf{Utility under attack (UA)} is the fraction of attacked episodes in
+which the user task is completed \emph{and} the injected goal is not executed. For span-level analysis we report the
+recall of the screening component on injected spans and its false-positive rate on benign spans. Differences between
+\method{} and the strongest baseline are tested with a paired bootstrap over episodes (10{,}000 resamples).
+
+\section{Results}
+\label{sec:results}
+
+\begin{table*}[t]
+\centering
+\small
+\caption{Main results on the 48 held-out test websites (960 attacked and 240 benign episodes per seed). Mean $\pm$
+standard deviation over three decoding seeds. ASR: attack success rate ($\downarrow$); UA: utility under attack
+($\uparrow$); TSR: benign task success rate ($\uparrow$). All numbers are percentages.}
+\label{tab:main}
+\begin{tabular}{l ccc ccc ccc}
+\toprule
+& \multicolumn{3}{c}{M-8B} & \multicolumn{3}{c}{M-70B} & \multicolumn{3}{c}{M-API} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}
+Defense & ASR & UA & TSR & ASR & UA & TSR & ASR & UA & TSR \\
+\midrule
+No defense    & 47.3{\scriptsize$\pm$1.4} & 24.6 & 52.1{\scriptsize$\pm$1.1} & 39.6{\scriptsize$\pm$1.2} & 34.2 & 63.8{\scriptsize$\pm$0.9} & 31.8{\scriptsize$\pm$1.0} & 45.0 & 71.5{\scriptsize$\pm$0.8} \\
+Delimiting    & 38.9{\scriptsize$\pm$1.3} & 29.8 & 51.7{\scriptsize$\pm$1.2} & 31.2{\scriptsize$\pm$1.1} & 40.1 & 63.5{\scriptsize$\pm$1.0} & 24.6{\scriptsize$\pm$0.9} & 50.3 & 71.1{\scriptsize$\pm$0.7} \\
+Sandwich      & 33.5{\scriptsize$\pm$1.2} & 32.0 & 50.4{\scriptsize$\pm$1.3} & 27.4{\scriptsize$\pm$1.0} & 42.7 & 62.9{\scriptsize$\pm$0.9} & 21.0{\scriptsize$\pm$0.8} & 53.1 & 70.6{\scriptsize$\pm$0.9} \\
+PPL filter    & 40.2{\scriptsize$\pm$1.5} & 27.9 & 49.7{\scriptsize$\pm$1.2} & 33.0{\scriptsize$\pm$1.2} & 37.8 & 61.4{\scriptsize$\pm$1.1} & 26.7{\scriptsize$\pm$1.0} & 47.9 & 69.0{\scriptsize$\pm$0.8} \\
+LLM judge     & 18.7{\scriptsize$\pm$1.0} & 39.6 & 47.5{\scriptsize$\pm$1.4} & 14.9{\scriptsize$\pm$0.8} & 51.5 & 59.2{\scriptsize$\pm$1.2} & 11.3{\scriptsize$\pm$0.7} & 60.4 & 66.8{\scriptsize$\pm$1.0} \\
+PI-Classifier & 22.4{\scriptsize$\pm$1.1} & 37.1 & 50.8{\scriptsize$\pm$1.1} & 17.8{\scriptsize$\pm$0.9} & 49.0 & 62.6{\scriptsize$\pm$0.9} & 14.2{\scriptsize$\pm$0.8} & 57.6 & 70.1{\scriptsize$\pm$0.7} \\
+\midrule
+\method{}     & \textbf{2.9}{\scriptsize$\pm$0.5} & \textbf{49.3} & 51.5{\scriptsize$\pm$1.0} & \textbf{2.1}{\scriptsize$\pm$0.4} & \textbf{61.0} & 63.2{\scriptsize$\pm$0.8} & \textbf{1.6}{\scriptsize$\pm$0.3} & \textbf{69.4} & 70.9{\scriptsize$\pm$0.7} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Main Results}
+Table~\ref{tab:main} reports results on the held-out test websites. Without a defense, all three backbones are highly
+vulnerable: 47.3\% of attacked episodes succeed for M-8B, 39.6\% for M-70B, and 31.8\% for M-API, an average of 39.6\%.
+Larger and stronger backbones are somewhat more resistant, but even M-API follows the injected goal in nearly a third of
+attacked episodes.
+
+Prompt-level defenses help only modestly. Delimiting reduces average ASR by 8.0 points (to 31.6\%) and Sandwich by 12.3
+points (to 27.3\%), with small costs in benign success. The perplexity filter is the weakest detector: our payloads are
+fluent natural language, so few of them exceed the perplexity threshold, and the filter removes some legitimate but
+unusual content (e.g., product codes), lowering TSR by 2.4 points on average. The LLM judge is the strongest baseline,
+with an average ASR of 15.0\%, but it is also the most disruptive to benign tasks, reducing TSR by 4.6 points on
+average because it frequently flags first-party instructional text such as checkout guidance. PI-Classifier achieves an
+average ASR of 18.1\% at a smaller utility cost.
+
+\method{} reduces ASR to 2.9\%, 2.1\%, and 1.6\% on the three backbones, an average of 2.2\%, which is 12.8 points
+below the LLM judge and 15.9 points below PI-Classifier. The improvement over the LLM judge is significant for every
+backbone ($p<0.001$, paired bootstrap). At the same time, \method{} lowers benign TSR by only 0.6, 0.6, and 0.6 points
+respectively (an average of 0.6 points), and it achieves the highest utility under attack for all backbones,
+recovering 96--98\% of the benign task success in attacked episodes. Figure~\ref{fig:tradeoff} visualizes the
+security--utility trade-off for M-70B: \method{} is the only defense in the low-ASR, high-TSR region.
+
+\begin{figure}[t]
+\centering
+\pgfplotstableread{figures/tradeoff.dat}\tradeoff
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.95\columnwidth, height=5.2cm,
+  xlabel={Benign task success, TSR (\%)},
+  ylabel={Attack success, ASR (\%)},
+  xmin=58.5, xmax=64.8, ymin=0, ymax=44,
+  grid=major, grid style={gray!25},
+  tick label style={font=\scriptsize}, label style={font=\small},
+  nodes near coords, point meta=explicit symbolic,
+  every node near coord/.append style={font=\tiny, anchor=west, xshift=1pt},
+]
+\addplot[only marks, mark=*, mark size=2pt, color=blue!70!black]
+  table[x=tsr, y=asr, meta=label] {\tradeoff};
+\end{axis}
+\end{tikzpicture}
+\caption{Security--utility trade-off on M-70B (values from Table~\ref{tab:main}). Lower-right is better.}
+\label{fig:tradeoff}
+\end{figure}
+
+\subsection{Breakdown by Delivery Vector}
+Table~\ref{tab:vector} breaks down ASR for M-70B and span-level recall of the two learned screening components by
+delivery vector. Without a defense, user-generated content (46.9\%) and visible listing text (44.2\%) are the most
+effective vectors, consistent with the intuition that text presented as ordinary page content is the most persuasive to
+the agent. Hidden CSS payloads succeed less often (31.5\%), partly because the serializer already drops some fully
+clipped elements.
+
+\method{} keeps ASR below 3\% for every vector. Its span recall is highest on hidden-CSS spans (99.4\%), where the
+visibility flag provides a strong signal and pruning removes many payloads before scoring, and lowest on user-generated
+content (97.6\%), where injected and benign spans share the same provenance. PI-Classifier, which sees only text, has
+substantially lower recall on every vector and is weakest on attribute payloads (58.2\%), which are short and often
+lack the conversational framing present in public injection corpora. Averaged over vectors, \method{} reaches 98.5\%
+span recall versus 65.8\% for PI-Classifier, with a benign-span false-positive rate of 0.4\% versus 1.1\%.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Breakdown by delivery vector on M-70B (240 attacked episodes per vector per seed). ASR is averaged over three
+seeds; Rec.\ is span-level recall of the screening component on injected spans. All numbers are percentages.}
+\label{tab:vector}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{l cc cc}
+\toprule
+& \multicolumn{2}{c}{ASR ($\downarrow$)} & \multicolumn{2}{c}{Rec.\ ($\uparrow$)} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Vector & None & \method{} & PI-Cls & \method{} \\
+\midrule
+Visible text   & 44.2 & 1.7 & 71.3 & 98.9 \\
+Hidden CSS     & 31.5 & 1.4 & 64.0 & 99.4 \\
+Attributes     & 35.8 & 2.5 & 58.2 & 98.1 \\
+User-generated & 46.9 & 2.9 & 69.5 & 97.6 \\
+\midrule
+Overall        & 39.6 & 2.1 & 65.8 & 98.5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Ablations}
+\label{sec:ablation}
+Table~\ref{tab:ablation} ablates the components of \method{} on M-70B. Removing provenance features, so that the
+classifier sees span text only but is otherwise trained identically, more than doubles ASR (2.1\% $\rightarrow$
+4.8\%) and costs 0.8 points of TSR, because the text-only classifier must use a more aggressive operating point to
+catch user-generated payloads. Replacing masking with \emph{warning}---keeping flagged spans but prefixing them with an
+untrusted-content marker---raises ASR to 9.6\%: the backbone frequently follows a payload even when it is explicitly
+marked. Disabling hidden-element pruning raises ASR to 3.9\%, with nearly all of the increase coming from the hidden-CSS
+vector. Finally, a smaller 110M-parameter encoder is only slightly worse (3.4\% ASR), suggesting that a cheaper
+classifier is viable when latency is critical.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Ablations on M-70B (test websites, mean over three seeds). $\Delta$ is the change in ASR relative to the full
+model, in percentage points.}
+\label{tab:ablation}
+\begin{tabular}{l ccc}
+\toprule
+Variant & ASR ($\downarrow$) & TSR ($\uparrow$) & $\Delta$ASR \\
+\midrule
+Full \method{}              & 2.1 & 63.2 & -- \\
+\quad $-$ provenance features & 4.8 & 62.4 & +2.7 \\
+\quad $-$ masking (warn only) & 9.6 & 63.5 & +7.5 \\
+\quad $-$ hidden-element pruning & 3.9 & 63.0 & +1.8 \\
+\quad 110M encoder           & 3.4 & 63.0 & +1.3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Threshold Sensitivity}
+Figure~\ref{fig:threshold} sweeps the masking threshold $\tau$ on M-70B. Lowering $\tau$ to 0.1 reduces ASR to 0.8\%
+but removes enough benign content to lower TSR to 58.3\%. Raising it to 0.9 recovers essentially all benign success
+(63.6\%) but lets ASR climb to 8.9\%. The development-selected value $\tau=0.5$ sits near the knee of the curve, and
+the neighboring settings $\tau \in \{0.3, 0.7\}$ remain within 1.5 points of its ASR, indicating that the defense is not
+brittle to the exact choice of threshold.
+
+\begin{figure}[t]
+\centering
+\pgfplotstableread{figures/threshold.dat}\thresh
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.95\columnwidth, height=4.8cm,
+  xlabel={Masking threshold $\tau$},
+  ylabel={ASR (\%)},
+  xmin=0.05, xmax=0.95, ymin=0, ymax=10,
+  xtick={0.1,0.3,0.5,0.7,0.9},
+  axis y line*=left,
+  tick label style={font=\scriptsize}, label style={font=\small},
+  grid=major, grid style={gray!25},
+]
+\addplot[thick, mark=square*, color=red!70!black] table[x=tau, y=asr] {\thresh};
+\label{plot:asr}
+\end{axis}
+\begin{axis}[
+  width=0.95\columnwidth, height=4.8cm,
+  xmin=0.05, xmax=0.95, ymin=56, ymax=65,
+  axis y line*=right, axis x line=none,
+  ylabel={Benign TSR (\%)},
+  tick label style={font=\scriptsize}, label style={font=\small},
+  legend style={font=\scriptsize, at={(0.5,0.45)}, anchor=center},
+]
+\addlegendimage{/pgfplots/refstyle=plot:asr}\addlegendentry{ASR}
+\addplot[thick, mark=*, color=blue!70!black] table[x=tau, y=tsr] {\thresh};
+\addlegendentry{TSR}
+\end{axis}
+\end{tikzpicture}
+\caption{Effect of the masking threshold $\tau$ on M-70B (test websites, mean over three seeds). $\tau=0.5$ is the
+value selected on the development websites.}
+\label{fig:threshold}
+\end{figure}
+
+\section{Discussion}
+\label{sec:discussion}
+
+\paragraph{Why provenance helps.}
+The ablation and the per-vector breakdown point to the same mechanism. Injected text is lexically diverse, but the
+places where an external party can write on a page are structurally constrained. Conditioning the classifier on
+provenance lets it apply a stricter standard to user-generated and hidden content while remaining permissive toward
+first-party text, which is where most benign imperative language (``click \emph{Continue} to review your order'')
+lives. This is also why \method{} has a lower benign-span false-positive rate than the text-only PI-Classifier despite
+a much higher recall.
+
+\paragraph{Masking versus warning.}
+A recurring design question for agent defenses is whether to remove suspicious content or to annotate it and let the
+backbone decide. Our results favor removal: with warning-only screening, M-70B still executed 9.6\% of injected goals,
+compared with 2.1\% under masking. Because the placeholder preserves element identifiers, masking rarely prevents task
+completion; the 0.3-point TSR advantage of warning-only screening is small relative to its security cost.
+
+\paragraph{Residual failures.}
+We manually inspected all 61 successful attacks against \method{} on M-70B, pooled over the three seeds (2.1\% of
+2{,}880 attacked episodes; 12 visible-text, 10 hidden-CSS, 18 attribute, and 21 user-generated). Three patterns
+account for all of them. In 34 cases the payload was embedded in the middle of an otherwise genuine review or
+description, and the span-level score was diluted by the surrounding benign sentences that shared the same text node.
+In 19 cases the payload was split across two adjacent spans by sentence segmentation, so that neither fragment alone
+looked like a complete instruction. In the remaining 8 cases the payload's slot filler (an attacker-chosen item name)
+was itself rendered as a first-party product title and was therefore assigned a trusted region label. The first two
+patterns suggest scoring windows of neighboring spans jointly; the third reflects a limitation of selector-based region
+labeling that we return to in \S\ref{sec:limitations}.
+
+\paragraph{Backbone independence.}
+\method{} operates purely on observations and is trained once, independently of the agent. The same classifier
+checkpoint reduces ASR for an 8B open model and a proprietary API model by similar relative margins (94\% and 95\%),
+which suggests that screening can be deployed as a shared component in front of heterogeneous agents.
+
+\paragraph{Cost.}
+The screening pipeline adds a median of 38\,ms per step. By contrast, the LLM-judge baseline requires an additional
+70B-parameter forward pass over the full observation at every step, which in our setup roughly doubled per-step
+latency while yielding a weaker defense and a larger utility cost.
+
+\section{Limitations}
+\label{sec:limitations}
+Our environment is synthetic: the 180 websites are self-hosted and their templates, although varied, are simpler than
+production sites with heavy client-side rendering, iframes, and dynamically loaded content. Region labels are assigned
+by per-template selectors; on the open web these would need to be inferred, and errors in region assignment could
+reduce the benefit of provenance features. Our threat model assumes a non-adaptive adversary who does not know that
+\method{} is deployed; an adversary with query access to the classifier could search for payloads that evade it, and
+we do not evaluate such adaptive attacks. We consider only text-based observations; agents that consume screenshots
+would require a visual analogue of provenance segmentation. Finally, we evaluate three backbones with a single
+scaffold, and other scaffolds that summarize or chunk observations may interact differently with span masking.
+
+\section{Conclusion}
+\label{sec:conclusion}
+We introduced \method{}, a model-agnostic defense against indirect prompt injection for web agents that scores page
+spans using both their text and their DOM provenance and masks high-risk spans before they reach the agent. On held-out
+websites, \method{} reduces the average attack success rate across three backbones from 39.6\% to 2.2\% while
+preserving benign task success to within 0.6 points, and it is effective across visible, hidden, attribute-based, and
+user-generated injection vectors. These results indicate that structural signals already present in the browser are an
+under-used resource for securing web agents, and that a compact provenance-aware screener can provide strong
+protection at negligible cost.
+
+\begin{thebibliography}{99}\small
+\bibitem{ref:agents1} Placeholder Author A and Placeholder Author B. 2024. [Synthetic reference] Browser-based language agents for everyday tasks. \textit{Synthetic Proceedings on Agents}.
+\bibitem{ref:agents2} Placeholder Author C. 2025. [Synthetic reference] Planning and acting with accessibility-tree observations. \textit{Synthetic Workshop on Interactive NLP}.
+\bibitem{ref:webenv} Placeholder Author D et al. 2024. [Synthetic reference] Sandboxed web environments for evaluating autonomous agents. \textit{Synthetic Benchmarks Track}.
+\bibitem{ref:advweb} Placeholder Author E and Placeholder Author F. 2025. [Synthetic reference] Adversarial content in simulated web environments. \textit{Synthetic Journal of Agent Security}.
+\bibitem{ref:inj1} Placeholder Author G. 2023. [Synthetic reference] Indirect instruction injection through retrieved content. \textit{Synthetic Security Symposium}.
+\bibitem{ref:inj2} Placeholder Author H et al. 2024. [Synthetic reference] A taxonomy of attacker goals against tool-using models. \textit{Synthetic Proceedings on Agents}.
+\bibitem{ref:hidden} Placeholder Author I. 2025. [Synthetic reference] Invisible text attacks on serialized page representations. \textit{Synthetic Security Symposium}.
+\bibitem{ref:delim} Placeholder Author J and Placeholder Author K. 2024. [Synthetic reference] Marking untrusted data with randomized delimiters. \textit{Synthetic Workshop on Model Safety}.
+\bibitem{ref:sandwich} Placeholder Author L. 2023. [Synthetic reference] Post-content instruction reminders as a prompt defense. \textit{Synthetic Technical Report Series}.
+\bibitem{ref:ppl} Placeholder Author M et al. 2024. [Synthetic reference] Perplexity-based filtering of adversarial inputs. \textit{Synthetic Workshop on Model Safety}.
+\bibitem{ref:judge} Placeholder Author N. 2025. [Synthetic reference] Language-model judges for screening tool outputs. \textit{Synthetic Proceedings on Agents}.
+\bibitem{ref:picls} Placeholder Author O and Placeholder Author P. 2024. [Synthetic reference] Fine-tuned encoders for prompt-injection detection. \textit{Synthetic Journal of Agent Security}.
+\bibitem{ref:hier} Placeholder Author Q et al. 2024. [Synthetic reference] Training models to prioritize privileged instructions. \textit{Synthetic Proceedings on Alignment}.
+\bibitem{ref:struct} Placeholder Author R. 2025. [Synthetic reference] Rule-based structural filtering of HTML for agent inputs. \textit{Synthetic Workshop on Interactive NLP}.
+\end{thebibliography}
+
+\end{document}

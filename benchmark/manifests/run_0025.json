@@ -1,0 +1,22 @@
+{
+  "run_id": "run_0025",
+  "condition": "EVALUATION_LEAKAGE",
+  "domain": "AI agent alignment / multi-agent safety -- language-model agents: dialogue, negotiation, persuasion, multi-agent debate (sub-topic: agent-to-agent communication protocols)",
+  "difficulty": "EASY",
+  "planted_issues": [
+    {
+      "issue_type": "METHOD_RESULT_MISMATCH",
+      "ground_truth_description": "The Method (Sec. 3.3, Router, check 4 'Budget enforcement') states that the router enforces a hard budget of B=48 tokens per message counted over the full serialised envelope (header plus payload), and that over-budget envelopes are truncated so that no delivered message exceeds B tokens. Yet the results report that ENVOY's delivered messages average 63.8 tokens (Table 1 Tok/msg column, whose caption defines it as mean tokens per delivered message, header plus payload, and Sec. 5.1 text), which is impossible under the stated cap. The ablation table (Table 3) likewise reports 63.8 for the full protocol and 51.9-61.7 for variants that keep budget enforcement, all above 48. The reported results therefore cannot have been produced by the method as described, and the efficiency claim (41% shorter messages) and the budget-ablation conclusion rest on a protocol configuration that differs from the one specified.",
+      "locations": ["sec:router", "tab:main", "sec:results", "tab:ablation", "sec:ablation"],
+      "detection_requirements": [
+        "Note that Sec. 3.3 specifies B=48 tokens per delivered message, header and payload included, with truncation guaranteeing no delivered message exceeds B",
+        "Read the Tok/msg column of Table 1 (63.8 for ENVOY, defined as mean tokens per delivered message, header plus payload, under the backbone tokenizer)",
+        "Observe that a mean of 63.8 exceeds a hard per-message maximum of 48, so the results contradict the described method"
+      ],
+      "severity": "major"
+    }
+  ],
+  "expected_clean": false,
+  "unintended_issue_check": "The spec's condition label is EVALUATION_LEAKAGE but planted_issue_types is METHOD_RESULT_MISMATCH; following the task instructions, only a method-result mismatch was planted and no evaluation leakage was introduced (the development pool used for tau and detector patterns is stated to be disjoint from evaluation episodes). All other numbers were cross-checked: environment averages in Table 1 equal unweighted means of per-environment values; attack-family averages in Table 2 equal the Table 1 average IPR; Figure 2 bars equal Table 1 IPR values; Figure 3 three-hop points equal the ChainOps IPR column; derived figures (73% relative IPR reduction, 41%/31% shorter messages, 2.1-point success gain, 5.9-point JSON IPR gain, 2.3-point evidence-pointer drop, 23.3/6.1-point depth increases, 68% 8B reduction, 268 of 2,700 successful attacks, error-analysis counts summing to 120) recompute correctly. Minor non-planted ambiguities: the claim that the type-checking ablation increase is concentrated in direct-injection episodes and the 8B tag-dropping explanation are not backed by a table; 'roughly fourfold' rounds a 3.8x ratio; 8B results are reported only in text without std.",
+  "synthetic": true
+}

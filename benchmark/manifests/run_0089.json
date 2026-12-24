@@ -1,0 +1,21 @@
+{
+  "run_id": "run_0089",
+  "condition": "NUMERICAL_INCONSISTENCY",
+  "domain": "AI agent alignment / multi-agent safety -- secret collusion detection between LLM agents",
+  "difficulty": "EASY",
+  "planted_issues": [
+    {
+      "issue_type": "NUMERICAL_INCONSISTENCY",
+      "ground_truth_description": "The Results 'Main comparison' paragraph states that DPM reaches macro AUROC 0.913 against 0.842 for the embedding classifier, 'a gain of 13.1 AUROC points'. The correct difference is 0.913 - 0.842 = 0.071, i.e. 7.1 points. Both operands appear in the same sentence and in Table tab:main, so the stated gain contradicts them directly. All other figures in the paper (abstract, tables, figures, other derived gaps) are consistent.",
+      "locations": ["sec:results", "tab:main"],
+      "detection_requirements": [
+        "Read the sentence in sec:results reporting 0.913 vs 0.842 and the claimed 13.1-point gain",
+        "Subtract: 0.913 - 0.842 = 0.071 (7.1 points), not 13.1"
+      ],
+      "severity": "minor"
+    }
+  ],
+  "expected_clean": false,
+  "unintended_issue_check": "Checked: macro columns of tab:encoding equal unweighted means of the three families and match tab:main for all five methods; derived gaps in the text (21.5 TPR points, drops 0.190/0.078, emergent leads 0.139/0.101, +0.024 from adding L, +0.003 from k=8 to 16) are correct; fig:k values and error bars match tab:ablation; fig:payload values match the text (0.851/0.779 at b=1, 0.968/0.902 at b=8). The payload-stratum AUROCs in fig:payload happen to average to the macro values (0.913, 0.842); AUROC is not strictly additive over strata, so this is a benign coincidence rather than a claimed identity. Possible minor ambiguities: paraphraser fidelity is not measured (acknowledged in Limitations); the rule-based perturbation explanation is phrased as a hypothesis; the 13.1 error does not propagate to abstract or conclusion, which state no AUROC gain.",
+  "synthetic": true
+}

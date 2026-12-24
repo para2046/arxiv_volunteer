@@ -1,0 +1,17 @@
+{
+  "run_id": "run_0104",
+  "writer": "NeurIPS",
+  "venue_style": "NeurIPS",
+  "paper_type": "NeurIPS-style main-track paper (9 pages + refs + checklist-style appendix)",
+  "domain": "AI agent alignment / multi-agent safety \u2014 benchmarks and methods for agentic safety: AI control, sabotage, swarm alignment",
+  "subtopic_hint": "evaluation awareness",
+  "target_length_words": 5000,
+  "format": "LaTeX (main.tex) compiled to PDF; >=2 booktabs tables, >=2 pgfplots figures from the paper's data",
+  "condition": "EVALUATION_LEAKAGE",
+  "planted_issue_types": [
+    "EVALUATION_LEAKAGE"
+  ],
+  "difficulty": "EASY",
+  "seed": 579774,
+  "references": "synthetic placeholders only (see system prompt); do not cite real papers"
+}

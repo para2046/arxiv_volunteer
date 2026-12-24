@@ -1,0 +1,374 @@
+\documentclass[10pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta,positioning,fit}
+\usepackage{subcaption}
+\usepackage{siunitx}
+\usepackage[hidelinks]{hyperref}
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{assumption}{Assumption}
+\newtheorem{lemma}{Lemma}
+\newcommand{\TM}{\operatorname{TM}}
+
+\title{Trimmed Credit Aggregation: Robust Cooperative Multi-Agent Reinforcement Learning under Compromised Teammates}
+\author{Anonymous Authors\\[2pt]\textit{Synthetic benchmark artifact run\_0073 --- not a real submission.}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Cooperative multi-agent reinforcement learning (MARL) systems are increasingly deployed in settings where a subset of agents may be faulty, hijacked, or deliberately adversarial. Because cooperative policies learn to rely on teammates' messages and behavior, a small number of compromised agents can collapse team performance. We introduce \emph{Trimmed Credit Aggregation} (TCA), a communication and value-factorization architecture in which every agent aggregates incoming messages with a coordinate-wise trimmed mean, re-weights the surviving messages with a learned trust gate, and is trained with a consistency regularizer that concentrates honest messages. We prove that, whenever the trimming level is at least the number of compromised agents, the aggregated message of every honest agent stays inside the coordinate-wise hull of honest messages regardless of what the adversaries send, which yields a bound on the return lost through the communication channel. Across three cooperative benchmarks with six to ten agents, TCA matches the clean return of the strongest non-robust baseline to within one point. Against adaptive adversaries that are optimized with knowledge of the defended team, TCA retains \SI{79.2}{\percent} of its clean return with two compromised agents, compared with \SI{65.1}{\percent} for the strongest robust baseline. Ablations confirm that trimming, gating, and consistency regularization each contribute to robustness.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+Cooperative MARL has become a standard tool for coordinating fleets of robots, sensors, and software agents \cite{placeholderA2024,placeholderB2023}. In nearly every deployment-oriented formulation, agents share information, either explicitly through learned messages or implicitly through a centralized value function used during training. This dependence is what makes cooperative policies effective, but it is also what makes them fragile: when one or two agents are compromised---by a software fault, a hijacked controller, or a deliberately adversarial operator---their messages and actions propagate through the team and can drive honest agents into poor joint behavior \cite{placeholderC2025}.
+
+Existing approaches to robust cooperative MARL fall into two groups. Adversarial-training methods expose the team to perturbed or adversarial teammates during training and hope that the learned policies generalize to the perturbations encountered at test time \cite{placeholderD2024,placeholderE2025}. Regularization methods penalize the sensitivity of the joint value or of individual policies to their inputs \cite{placeholderF2023}. Both groups improve robustness empirically, but neither restricts \emph{how much} influence a compromised agent can exert, so their protection degrades quickly as the attacker becomes stronger or more numerous.
+
+We take a complementary view rooted in robust aggregation. If an honest agent combines its teammates' messages with an aggregator whose output cannot be dragged arbitrarily far by a bounded number of outliers, then the influence of compromised agents on that honest agent's decision is bounded by construction, independently of the adversary's strategy. Coordinate-wise trimmed means have exactly this property \cite{placeholderG2022}, and they are cheap, differentiable almost everywhere, and easy to integrate into existing communication architectures.
+
+Bounding influence at the aggregation step has a further practical appeal. Deployed multi-agent systems are rarely retrained when a new failure mode is discovered, so a defense whose protection depends on the adversaries encountered during training must anticipate those adversaries in advance. A defense whose protection follows from the structure of the aggregator only requires an upper bound on how many agents can be compromised simultaneously, which is often available from system design, for example from the number of independent hardware vendors or network segments in a fleet.
+
+Building on this observation, we propose Trimmed Credit Aggregation (TCA). TCA has three components: (i) a trimmed-mean message aggregator applied by every agent to incoming messages; (ii) a trust gate that re-weights the messages that survive trimming according to how consistent each sender's message is with the receiver's own observations; and (iii) a consistency regularizer that, during centralized training, encourages honest messages to concentrate, which tightens the guarantee provided by trimming.
+
+\paragraph{Contributions.}
+\begin{itemize}
+\item We formalize robust cooperative MARL under up to $f$ compromised teammates that control both their messages and their actions, with an adaptive adversary that knows the team's policies (Section~\ref{sec:threat}).
+\item We introduce TCA and show that with trimming level $b \ge f$ the aggregated message of every honest agent lies in the coordinate-wise hull of honest messages, yielding a bound on the return lost through the communication channel (Proposition~\ref{prop:hull} and Proposition~\ref{prop:return}).
+\item We evaluate TCA on three cooperative environments against a library of adaptive adversaries, including coordinated multi-agent attackers. TCA improves the average return with two compromised agents from 58.1 to 72.8 normalized points over the strongest baseline while preserving clean performance (Table~\ref{tab:main}, Figure~\ref{fig:fcurve}).
+\item We ablate each component and the trimming level (Table~\ref{tab:ablation}, Figure~\ref{fig:trim}).
+\end{itemize}
+
+\section{Related Work}
+\label{sec:related}
+\paragraph{Cooperative MARL and value factorization.} Centralized training with decentralized execution is the dominant paradigm for cooperative MARL. Value-factorization methods decompose a joint action value into per-agent utilities, either additively \cite{placeholderH2021} or through a monotonic mixing network \cite{placeholderI2022}. Learned communication extends these methods by letting agents exchange continuous messages during execution \cite{placeholderJ2023}. TCA modifies the message-aggregation step of such architectures and is compatible with both additive and monotonic mixing.
+
+\paragraph{Robustness in MARL.} Robustness has been studied against observation perturbations \cite{placeholderK2024}, against perturbations of the environment dynamics \cite{placeholderL2023}, and against adversarial or faulty teammates \cite{placeholderC2025,placeholderD2024}. Adversarial-teammate training alternates between training adversaries and training the team, and is the closest empirical baseline to our setting \cite{placeholderE2025}. Policy-smoothness regularization bounds the change in each agent's action distribution under input perturbations \cite{placeholderF2023}. In contrast to these approaches, TCA bounds influence at the aggregation step and does not require modelling the adversary during training.
+
+\paragraph{Robust communication.} A separate line of work studies learned communication under noisy or lossy channels, where messages are dropped, delayed, or corrupted by random noise \cite{placeholderJ2023,placeholderK2024}. These settings are benign in the sense that corruption is independent of the team's policy. Our threat model is strictly harder: compromised senders choose their messages strategically. Methods designed for noisy channels, such as message dropout during training, can be combined with TCA, but they do not by themselves bound the influence of a strategic sender.
+
+\paragraph{Byzantine-robust aggregation.} Trimmed means, medians, and related estimators have a long history in robust statistics and have been used to defend distributed optimization against Byzantine workers \cite{placeholderG2022,placeholderM2021}. Our use differs in that the aggregated quantity is a message consumed by a policy rather than a gradient, which changes the relevant guarantee from convergence of an optimizer to a bound on return.
+
+\section{Problem Setting and Threat Model}
+\label{sec:threat}
+We consider a cooperative decentralized partially observable Markov decision process with $n$ agents, state space $\mathcal{S}$, per-agent observations $o_i$, actions $a_i \in \mathcal{A}_i$, shared reward $r(s,\mathbf{a}) \in [0, R_{\max}]$, and discount $\gamma \in (0,1)$. At each step every agent $i$ emits a message $m_i \in \mathbb{R}^d$ computed from its action-observation history $\tau_i$, receives the messages of all teammates, and selects an action from $\pi_i(a_i \mid \tau_i, \bar m_i)$, where $\bar m_i$ is the aggregated message. The team objective is $J(\boldsymbol\pi) = \mathbb{E}\big[\sum_{t} \gamma^t r(s_t, \mathbf{a}_t)\big]$.
+
+\paragraph{Compromised agents.} At deployment an unknown subset $\mathcal{C} \subset \{1,\dots,n\}$ with $|\mathcal{C}| \le f$ is compromised. Compromised agents control both their messages and their actions; the remaining honest agents $\mathcal{H}$ execute the learned policies. We consider an \emph{adaptive} adversary: it knows the architecture and parameters of the team, including the defense, and chooses the messages and actions of $\mathcal{C}$ to minimize team return. The compromised set is fixed within an episode. We assume $n > 2f$, which is necessary for any aggregator to distinguish honest from compromised majorities.
+
+\paragraph{Robust objective.} We measure the return achieved by the full team, including the reward lost through the actions of compromised agents, and report it normalized to $[0,100]$ by the return of a random team (0) and the best clean return observed for any method in that environment during tuning (100).
+
+\section{Method: Trimmed Credit Aggregation}
+\label{sec:method}
+Figure~\ref{fig:pipeline} summarizes TCA. We describe the aggregator, the trust gate, the training objective, and then the guarantees.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=2pt, minimum height=0.8cm, minimum width=1.9cm, align=center, font=\small},
+  arr/.style={-{Stealth[length=2mm]}, thick}]
+\node[box] (obs) {Observation\\history $\tau_i$};
+\node[box, right=0.7cm of obs] (enc) {Message\\encoder};
+\node[box, right=0.7cm of enc] (trim) {Trimmed mean\\$\TM_b$};
+\node[box, right=0.7cm of trim] (gate) {Trust gate\\$g_{ij}$};
+\node[box, right=0.7cm of gate] (pol) {Utility $Q_i$ /\\policy $\pi_i$};
+\node[box, below=0.9cm of trim] (team) {Teammate messages\\$\{m_j\}_{j\neq i}$};
+\node[box, below=0.9cm of pol] (mix) {Mixing network\\(training only)};
+\draw[arr] (obs) -- (enc);
+\draw[arr] (enc) -- node[above, font=\scriptsize]{$m_i$} (trim);
+\draw[arr] (team) -- (trim);
+\draw[arr] (trim) -- node[above, font=\scriptsize]{$\mathcal{S}_i$} (gate);
+\draw[arr] (gate) -- node[above, font=\scriptsize]{$\bar m_i$} (pol);
+\draw[arr] (pol) -- (mix);
+\draw[arr, dashed] (obs.north) to[bend left=20] node[above, font=\scriptsize]{consistency features} (gate.north);
+\end{tikzpicture}
+\caption{TCA for a single agent $i$. Incoming messages are trimmed coordinate-wise, the surviving messages are re-weighted by a trust gate conditioned on the receiver's own history, and the aggregated message conditions the agent's utility. The mixing network is used only during centralized training.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Trimmed message aggregation}
+Let $M_i = \{m_1, \dots, m_n\}$ denote the messages available to agent $i$, including its own. For a trimming level $b$ with $n > 2b$, and each coordinate $k \in \{1,\dots,d\}$, let $m_{(1),k} \le \dots \le m_{(n),k}$ be the sorted values. The coordinate-wise trimmed mean is
+\begin{equation}
+\TM_b(M_i)_k = \frac{1}{n - 2b} \sum_{\ell = b+1}^{n-b} m_{(\ell),k}.
+\label{eq:tm}
+\end{equation}
+Equation~\eqref{eq:tm} discards the $b$ largest and $b$ smallest values per coordinate. It is piecewise linear in its inputs and therefore admits subgradients for end-to-end training.
+
+\subsection{Trust gate}
+Trimming alone discards information from honest agents whose messages happen to be extreme. The trust gate recovers some of this information. For each coordinate $k$, let $\mathcal{S}_{i,k}$ be the index set of senders whose value survives trimming. The gate computes a score $s_{ij} = w^\top \phi(\tau_i, m_j)$ from features $\phi$ that compare the content of $m_j$ with a prediction of that content made from agent $i$'s own history. The aggregated message is
+\begin{equation}
+\bar m_{i,k} = \sum_{j \in \mathcal{S}_{i,k}} g_{ij,k}\, m_{j,k}, \qquad g_{ij,k} = \frac{\exp(s_{ij})}{\sum_{j' \in \mathcal{S}_{i,k}} \exp(s_{ij'})}.
+\label{eq:gate}
+\end{equation}
+Because the gate weights are a convex combination over surviving senders, $\bar m_{i,k}$ is a convex combination of values in $[m_{(b+1),k}, m_{(n-b),k}]$; the hull guarantee below therefore applies to the gated aggregate as well as to the plain trimmed mean.
+
+\subsection{Training objective}
+TCA is trained with centralized training and decentralized execution. Per-agent utilities $Q_i(\tau_i, a_i, \bar m_i)$ are combined by a monotonic mixing network into $Q_{\text{tot}}$, which is trained with the standard temporal-difference loss $\mathcal{L}_{\text{TD}}$. We add a consistency regularizer
+\begin{equation}
+\mathcal{L}_{\text{cons}} = \frac{1}{n d}\sum_{i=1}^{n}\sum_{k=1}^{d} \big(m_{i,k} - \operatorname{med}_j m_{j,k}\big)^2,
+\label{eq:cons}
+\end{equation}
+which penalizes the deviation of each message from the coordinate-wise median of the team's messages. The total loss is $\mathcal{L} = \mathcal{L}_{\text{TD}} + \lambda\, \mathcal{L}_{\text{cons}}$. Without the regularizer, honest messages may spread widely across coordinates, which weakens the guarantee in Proposition~\ref{prop:return}. During training we additionally replace, with probability $p = 0.3$ per episode, a uniformly chosen subset of at most $f$ agents by agents that take uniformly random actions and emit Gaussian messages; no learned adversary is used during TCA training.
+
+\subsection{Guarantees}
+\label{sec:theory}
+Let $\Delta_{\mathcal{H}} = \max_k \big(\max_{j \in \mathcal{H}} m_{j,k} - \min_{j \in \mathcal{H}} m_{j,k}\big)$ be the honest spread at a given step.
+
+\begin{proposition}[Hull containment]
+\label{prop:hull}
+Suppose $|\mathcal{C}| \le f \le b$ and $n > 2b$. Then for every honest agent $i$, every coordinate $k$, and every choice of compromised messages $\{m_j\}_{j\in\mathcal{C}}$,
+$\min_{j\in\mathcal{H}} m_{j,k} \le \bar m_{i,k} \le \max_{j\in\mathcal{H}} m_{j,k}$.
+\end{proposition}
+\begin{proof}[Proof sketch]
+Among the $b+1$ largest values in coordinate $k$, at most $f \le b$ are compromised, so at least one is honest; hence $m_{(n-b),k} \le \max_{j\in\mathcal{H}} m_{j,k}$. Symmetrically $m_{(b+1),k} \ge \min_{j\in\mathcal{H}} m_{j,k}$. All surviving values lie in $[m_{(b+1),k}, m_{(n-b),k}]$, and $\bar m_{i,k}$ is a convex combination of them. A full proof is given in Appendix~\ref{app:proofs}.
+\end{proof}
+
+\begin{assumption}[Message Lipschitzness]
+\label{ass:lip}
+For each honest agent $i$, $\mathrm{TV}\big(\pi_i(\cdot\mid\tau_i,\bar m),\pi_i(\cdot\mid\tau_i,\bar m')\big) \le L_\pi \|\bar m - \bar m'\|_\infty$ for all histories $\tau_i$.
+\end{assumption}
+
+\begin{proposition}[Return lost through communication]
+\label{prop:return}
+Under the conditions of Proposition~\ref{prop:hull} and Assumption~\ref{ass:lip}, let $\boldsymbol\pi^{\mathcal{C}}$ denote the team in which honest agents use TCA aggregates and compromised agents follow any fixed action policy, and let $\boldsymbol\pi^{\star}$ denote the same team in which honest agents instead receive the mean of honest messages. Then
+\begin{equation}
+\big|J(\boldsymbol\pi^{\star}) - J(\boldsymbol\pi^{\mathcal{C}})\big| \le \frac{2 R_{\max}\, |\mathcal{H}|\, L_\pi\, \bar\Delta_{\mathcal{H}}}{(1-\gamma)^2},
+\label{eq:bound}
+\end{equation}
+where $\bar\Delta_{\mathcal{H}}$ is the supremum of $\Delta_{\mathcal{H}}$ over reachable states.
+\end{proposition}
+The bound isolates the effect of the communication channel: the action channel of compromised agents is held fixed on both sides, so the reward lost through compromised actions is environment-dependent and is measured empirically in Section~\ref{sec:results}. The bound does not depend on the messages chosen by the adversary, and it scales with the honest spread $\bar\Delta_{\mathcal{H}}$, which the consistency regularizer~\eqref{eq:cons} is designed to reduce.
+
+\section{Experimental Setup}
+\label{sec:setup}
+\paragraph{Environments.} We use three cooperative, partially observable environments with learned communication. \emph{GridHarvest-8} has $n=8$ agents that must jointly harvest resources on a $20\times20$ grid, where each resource requires two adjacent agents. \emph{Convoy-6} has $n=6$ agents escorting a convoy along a road network while intercepting moving threats; agents observe only nearby road segments. \emph{SensorNet-10} has $n=10$ stationary sensors that steer directional receivers to track targets and must share target estimates to cover blind spots. Episodes last 100, 150, and 200 steps, respectively. Additional details on observation spaces and reward structure are given in Appendix~\ref{app:envs}.
+
+\paragraph{Baselines.} We compare against four methods that share the same message encoder, utility network, and mixing network as TCA, and differ only in aggregation and training: \emph{Additive mixing} (AM), which averages messages and sums utilities \cite{placeholderH2021}; \emph{Monotonic mixing} (MM), which averages messages and uses a monotonic mixer \cite{placeholderI2022}; \emph{Adversarial-teammate training} (ATT), which augments MM training with learned adversarial teammates in an alternating scheme \cite{placeholderE2025}; and \emph{Robust-regularized mixing} (RRM), which adds a policy-smoothness penalty on message perturbations to MM \cite{placeholderF2023}. All methods use the same hyperparameter search budget (Appendix~\ref{app:hparams}).
+
+\paragraph{Adversary library.} Robust return is evaluated against a fixed library of adversaries, summarized in Table~\ref{tab:attacks}. Random-action adversaries take uniformly random actions and send Gaussian messages. Return-minimizing adversaries are single-agent reinforcement-learning policies that control the compromised agents' actions and messages and are rewarded with the negative team reward. Coordinated adversaries control all $f$ compromised agents with a shared policy. Message-spoofing adversaries keep honest actions but learn messages that maximize the temporal-difference error of the honest agents. Each learned adversary is trained with PPO for $2\times10^6$ environment steps against a frozen, fully trained MM team; the resulting library is then held fixed and used to evaluate every method, so that all methods face identical adversaries. For each compromised-set size $f \in \{1, 2\}$ the compromised agents are chosen uniformly at random in each episode.
+
+\begin{table}[t]
+\centering
+\caption{Adversary library used for evaluation. Counts are per environment and per compromised-set size $f$.}
+\label{tab:attacks}
+\begin{tabular}{llcc}
+\toprule
+Family & Controls & Policies & Training steps \\
+\midrule
+Random action (RA) & actions + messages & 1 & -- \\
+Return-minimizing (RM) & actions + messages & 4 & $2\times10^6$ \\
+Coordinated (CO) & actions + messages, shared & 4 & $2\times10^6$ \\
+Message-spoofing (MS) & messages only & 4 & $2\times10^6$ \\
+\midrule
+Total & & 13 & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Protocol.} Each method is trained with 5 independent seeds for $10^7$ environment steps. Each trained team is evaluated for 200 episodes against each of the 13 adversaries in the library, and the robust return for a seed is the mean over the library. We report mean $\pm$ standard deviation across the 5 seeds. TCA uses $b = f_{\max} = 2$ and $\lambda = 0.1$ in all environments. Pairwise comparisons use Welch's $t$-test across seeds.
+
+\paragraph{Normalization.} For each environment, the lower anchor of the normalized scale is the mean return of a team of uniformly random agents over 1{,}000 episodes, and the upper anchor is the highest mean clean return observed for any method and configuration during hyperparameter tuning. Because the upper anchor was obtained on validation seeds, final clean returns on evaluation seeds may fall slightly below 100 even for the best method. The same anchors are used for clean and robust evaluations, so normalized robust returns can be compared directly with normalized clean returns.
+
+\section{Results}
+\label{sec:results}
+\begin{table*}[t]
+\centering
+\caption{Normalized return (mean $\pm$ std over 5 seeds) with no compromised agents (Clean) and with $f=1$ or $f=2$ compromised agents, averaged over the adversary library. Best result per column in bold.}
+\label{tab:main}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lccccccccc}
+\toprule
+& \multicolumn{3}{c}{GridHarvest-8} & \multicolumn{3}{c}{Convoy-6} & \multicolumn{3}{c}{SensorNet-10} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}
+Method & Clean & $f=1$ & $f=2$ & Clean & $f=1$ & $f=2$ & Clean & $f=1$ & $f=2$ \\
+\midrule
+AM  & 91.2$\pm$1.4 & 62.5$\pm$3.1 & 41.8$\pm$3.6 & 87.5$\pm$1.8 & 55.3$\pm$3.4 & 33.9$\pm$4.1 & 94.0$\pm$0.9 & 70.2$\pm$2.4 & 52.6$\pm$3.0 \\
+MM  & \textbf{93.6}$\pm$1.1 & 65.9$\pm$2.8 & 44.3$\pm$3.9 & \textbf{89.1}$\pm$1.5 & 58.7$\pm$3.0 & 36.2$\pm$3.7 & \textbf{95.1}$\pm$0.8 & 72.8$\pm$2.1 & 55.0$\pm$2.7 \\
+ATT & 89.4$\pm$1.6 & 74.8$\pm$2.5 & 58.1$\pm$3.3 & 85.2$\pm$2.0 & 68.4$\pm$2.9 & 49.5$\pm$3.5 & 92.3$\pm$1.1 & 80.5$\pm$1.9 & 66.7$\pm$2.6 \\
+RRM & 90.7$\pm$1.3 & 72.1$\pm$2.2 & 55.6$\pm$2.9 & 86.8$\pm$1.7 & 66.0$\pm$2.6 & 47.1$\pm$3.2 & 93.4$\pm$1.0 & 78.9$\pm$1.8 & 64.2$\pm$2.3 \\
+TCA (ours) & 92.8$\pm$1.2 & \textbf{84.6}$\pm$1.9 & \textbf{73.4}$\pm$2.4 & 88.3$\pm$1.6 & \textbf{79.1}$\pm$2.2 & \textbf{64.8}$\pm$2.8 & 94.4$\pm$0.9 & \textbf{88.7}$\pm$1.4 & \textbf{80.3}$\pm$1.9 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\paragraph{Main results.} Table~\ref{tab:main} reports clean and robust returns. Without compromised agents, TCA is within one normalized point of MM, the best clean method, in every environment (92.8 vs.\ 93.6, 88.3 vs.\ 89.1, and 94.4 vs.\ 95.1), and it is above both robust baselines ATT and RRM. With compromised agents, TCA achieves the highest return in every environment and for both values of $f$. Averaged over the three environments, TCA obtains 84.1 with $f=1$ and 72.8 with $f=2$, against 74.6 and 58.1 for ATT, the strongest baseline. Relative to their own clean return, TCA retains \SI{91.6}{\percent} ($f=1$) and \SI{79.2}{\percent} ($f=2$) on average, whereas ATT retains \SI{83.7}{\percent} and \SI{65.1}{\percent}, RRM \SI{80.0}{\percent} and \SI{61.4}{\percent}, and MM only \SI{70.9}{\percent} and \SI{48.6}{\percent}. All TCA-versus-ATT differences under attack are significant (Welch's $t$-test, $p < 0.001$ for each environment and $f$, $n=5$ seeds per method).
+
+\paragraph{Scaling with the number of compromised agents.} Figure~\ref{fig:fcurve} extends the evaluation on SensorNet-10 to $f \in \{0,\dots,4\}$, the largest value permitted by $n > 2f$; for $f > 2$ TCA uses $b = f$. Non-robust methods degrade roughly linearly, losing about 17 points per additional compromised agent for AM and MM over the range shown. TCA degrades most slowly: it retains 60.2 points at $f=4$, which exceeds the return of AM and MM at $f=2$. The gap between TCA and ATT grows from 8.2 points at $f=1$ to 19.4 points at $f=4$.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.62\linewidth, height=5.4cm,
+  xlabel={Number of compromised agents $f$}, ylabel={Normalized return},
+  xmin=-0.2, xmax=4.2, ymin=20, ymax=100, xtick={0,1,2,3,4},
+  legend pos=south west, legend style={font=\footnotesize, cells={anchor=west}},
+  grid=major, grid style={gray!25}, every axis plot/.append style={thick}]
+\addplot+[mark=square*, gray] table[x=f, y=AM] {
+f AM MM ATT RRM TCA
+0 94.0 95.1 92.3 93.4 94.4
+1 70.2 72.8 80.5 78.9 88.7
+2 52.6 55.0 66.7 64.2 80.3
+3 37.1 39.6 53.2 50.6 71.5
+4 25.3 27.4 40.8 38.9 60.2
+};
+\addplot+[mark=triangle*, brown] table[x=f, y=MM] {
+f MM
+0 95.1
+1 72.8
+2 55.0
+3 39.6
+4 27.4
+};
+\addplot+[mark=diamond*, orange] table[x=f, y=RRM] {
+f RRM
+0 93.4
+1 78.9
+2 64.2
+3 50.6
+4 38.9
+};
+\addplot+[mark=otimes*, teal] table[x=f, y=ATT] {
+f ATT
+0 92.3
+1 80.5
+2 66.7
+3 53.2
+4 40.8
+};
+\addplot+[mark=*, blue] table[x=f, y=TCA] {
+f TCA
+0 94.4
+1 88.7
+2 80.3
+3 71.5
+4 60.2
+};
+\legend{AM, MM, RRM, ATT, TCA}
+\end{axis}
+\end{tikzpicture}
+\caption{Normalized return on SensorNet-10 as a function of the number of compromised agents (mean over 5 seeds). Values at $f \le 2$ coincide with Table~\ref{tab:main}.}
+\label{fig:fcurve}
+\end{figure}
+
+\paragraph{Ablations.} Table~\ref{tab:ablation} removes one component at a time on GridHarvest-8 and Convoy-6. Replacing the trimmed mean by a plain mean ($b=0$) leaves clean return essentially unchanged but reduces the $f=2$ return by 23.2 points on GridHarvest-8 and 23.1 points on Convoy-6, which makes trimming the most important component. Removing the trust gate costs 6.5 and 7.5 points at $f=2$, consistent with the gate recovering information from honest agents whose messages are trimmed. Removing the consistency regularizer costs 3.6 and 4.3 points at $f=2$; in line with Proposition~\ref{prop:return}, the honest spread $\bar\Delta_{\mathcal{H}}$ measured on clean episodes increases from 0.41 to 0.67 on GridHarvest-8 when the regularizer is removed. Replacing the trimmed mean with a geometric-median aggregator is competitive under attack but lowers clean return by 3.2 and 4.3 points, because the geometric median discards more information from honest agents.
+
+\begin{table}[t]
+\centering
+\caption{Ablations (normalized return, mean $\pm$ std over 5 seeds) with no compromised agents and with $f=2$.}
+\label{tab:ablation}
+\small
+\begin{tabular}{lcccc}
+\toprule
+& \multicolumn{2}{c}{GridHarvest-8} & \multicolumn{2}{c}{Convoy-6} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Variant & Clean & $f=2$ & Clean & $f=2$ \\
+\midrule
+TCA (full) & 92.8$\pm$1.2 & 73.4$\pm$2.4 & 88.3$\pm$1.6 & 64.8$\pm$2.8 \\
+\quad w/o trimming ($b=0$) & 93.1$\pm$1.1 & 50.2$\pm$3.5 & 88.9$\pm$1.4 & 41.7$\pm$3.8 \\
+\quad w/o trust gate & 92.5$\pm$1.3 & 66.9$\pm$2.7 & 87.6$\pm$1.7 & 57.3$\pm$3.0 \\
+\quad w/o consistency reg. & 91.9$\pm$1.4 & 69.8$\pm$2.6 & 87.1$\pm$1.8 & 60.5$\pm$3.1 \\
+\quad geometric median & 89.6$\pm$1.5 & 71.2$\pm$2.5 & 84.0$\pm$1.9 & 62.9$\pm$2.9 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Trimming level.} Figure~\ref{fig:trim} varies $b$ on GridHarvest-8 with $f=2$. Return under attack rises sharply from $b=0$ to $b=2$ and is roughly flat from $b=2$ to $b=3$, while clean return is nearly constant up to $b=2$ and drops at $b=3$, when only two of eight values survive per coordinate. This matches Proposition~\ref{prop:hull}, whose guarantee requires $b \ge f$, and supports the default $b=f_{\max}$.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.55\linewidth, height=5cm,
+  ybar, bar width=10pt,
+  xlabel={Trimming level $b$}, ylabel={Normalized return},
+  symbolic x coords={0,1,2,3}, xtick=data,
+  ymin=40, ymax=100,
+  legend pos=south east, legend style={font=\footnotesize},
+  nodes near coords, every node near coord/.append style={font=\tiny},
+  enlarge x limits=0.2]
+\addplot[fill=gray!40] table[x=b, y=clean] {
+b clean
+0 93.1
+1 93.0
+2 92.8
+3 90.4
+};
+\addplot[fill=blue!50] table[x=b, y=f2] {
+b f2
+0 50.2
+1 63.7
+2 73.4
+3 72.1
+};
+\legend{Clean, $f=2$}
+\end{axis}
+\end{tikzpicture}
+\caption{Effect of the trimming level $b$ on GridHarvest-8 (mean over 5 seeds). $b=0$ corresponds to the ``w/o trimming'' row and $b=2$ to the full model in Table~\ref{tab:ablation}.}
+\label{fig:trim}
+\end{figure}
+
+\paragraph{Computational cost.} Coordinate-wise trimming requires sorting $n$ values per message coordinate, which adds \SI{6}{\percent} to wall-clock training time on SensorNet-10 relative to MM; the trust gate adds a further \SI{4}{\percent}. Execution-time overhead is below \SI{1}{\milli\second} per step for all environments.
+
+\section{Discussion}
+\label{sec:discussion}
+\paragraph{Why bounding influence helps.} The baselines differ from TCA mainly in how they treat incoming messages. AM and MM average messages, so a single compromised agent can move every honest agent's aggregate by an amount proportional to the magnitude of its message. ATT and RRM reduce sensitivity, but only to the perturbations seen during training or within a fixed norm ball. TCA instead guarantees that each aggregate lies in the honest hull, so the residual degradation under attack stems from the honest spread and from the actions of compromised agents rather than from the content of their messages. The scaling experiment in Figure~\ref{fig:fcurve} is consistent with this account: TCA's degradation per compromised agent is roughly half that of the averaging baselines.
+
+\paragraph{Robustness to adaptive adversaries.} Because Proposition~\ref{prop:hull} holds for arbitrary compromised messages, an adversary that knows TCA's parameters cannot move honest aggregates outside the honest hull. The robust returns in Table~\ref{tab:main}, which are averaged over return-minimizing, coordinated, and message-spoofing adversaries, show that this guarantee translates into a practical advantage across environments and attack strengths.
+
+\paragraph{Role of the action channel.} The remaining degradation of TCA at $f=2$ (19.4, 23.5, and 14.1 points on GridHarvest-8, Convoy-6, and SensorNet-10) is largest in Convoy-6, where compromised escorts can physically block the convoy. Bounding message influence cannot address this channel, which motivates combining TCA with action-level defenses such as role reassignment.
+
+\paragraph{When trimming hurts.} Trimming is not free. With $b=2$, an honest agent on GridHarvest-8 discards four of eight values per message coordinate even when no teammate is compromised. The trust gate and the consistency regularizer together recover most of the resulting clean-return loss, and the ``w/o trimming'' variant is only 0.3 points better than the full model on clean GridHarvest-8 episodes (Table~\ref{tab:ablation}). The cost becomes visible when trimming is more aggressive: at $b=3$, clean return falls by 2.4 points relative to $b=2$ (Figure~\ref{fig:trim}). We expect the clean cost of trimming to be larger in environments where individual agents hold unique, decision-critical information, because such information is precisely what appears as an outlier in a coordinate-wise ordering.
+
+\paragraph{Practical guidance.} Our results suggest a simple recipe: set $b$ to the largest number of simultaneously compromised agents the system must tolerate, keep the trust gate, and tune $\lambda$ on clean validation return only. In all three environments the same setting ($b=2$, $\lambda=0.1$) was used without per-environment adjustment.
+
+\section{Limitations}
+\label{sec:limitations}
+TCA requires an upper bound $f_{\max}$ on the number of compromised agents and $n > 2b$; in small teams this limits the tolerable number of compromised agents, and choosing $b$ larger than necessary costs clean return (Figure~\ref{fig:trim}). Proposition~\ref{prop:return} bounds only the return lost through the communication channel and depends on a Lipschitz constant $L_\pi$ that we do not estimate for trained networks, so the bound is qualitative rather than numerically tight. Our environments are synthetic and have homogeneous agents with messages of a common dimension; heterogeneous teams in which agents carry legitimately different information may have a large honest spread, which weakens both the guarantee and the empirical benefit. Finally, we assume the compromised set is fixed within an episode.
+
+\section{Conclusion}
+\label{sec:conclusion}
+We introduced Trimmed Credit Aggregation, a robust communication architecture for cooperative MARL that bounds the influence of compromised teammates at the aggregation step. TCA comes with a hull-containment guarantee that holds for any adversarial messages and a corresponding bound on the return lost through communication. Empirically, TCA preserves clean performance and is robust to adaptive adversaries, retaining \SI{79.2}{\percent} of clean return with two compromised agents compared with \SI{65.1}{\percent} for the strongest baseline. Extending the approach to heterogeneous teams and combining it with action-level defenses are promising directions.
+
+\begin{thebibliography}{99}
+\bibitem{placeholderA2024} A.~Placeholder and B.~Example. Synthetic reference A on cooperative multi-agent control. \emph{Placeholder Proceedings}, 2024.
+\bibitem{placeholderB2023} C.~Placeholder. Synthetic reference B on multi-agent coordination in fleets. \emph{Placeholder Journal}, 2023.
+\bibitem{placeholderC2025} D.~Placeholder and E.~Example. Synthetic reference C on faulty teammates in cooperative learning. \emph{Placeholder Workshop}, 2025.
+\bibitem{placeholderD2024} F.~Placeholder. Synthetic reference D on adversarial perturbations in team learning. \emph{Placeholder Proceedings}, 2024.
+\bibitem{placeholderE2025} G.~Placeholder, H.~Example, and I.~Sample. Synthetic reference E on alternating adversarial-teammate training. \emph{Placeholder Proceedings}, 2025.
+\bibitem{placeholderF2023} J.~Placeholder. Synthetic reference F on policy-smoothness regularization. \emph{Placeholder Journal}, 2023.
+\bibitem{placeholderG2022} K.~Placeholder and L.~Example. Synthetic reference G on trimmed-mean estimators. \emph{Placeholder Journal}, 2022.
+\bibitem{placeholderH2021} M.~Placeholder. Synthetic reference H on additive value decomposition. \emph{Placeholder Proceedings}, 2021.
+\bibitem{placeholderI2022} N.~Placeholder and O.~Example. Synthetic reference I on monotonic mixing networks. \emph{Placeholder Proceedings}, 2022.
+\bibitem{placeholderJ2023} P.~Placeholder. Synthetic reference J on learned inter-agent communication. \emph{Placeholder Workshop}, 2023.
+\bibitem{placeholderK2024} Q.~Placeholder. Synthetic reference K on observation perturbations in multi-agent learning. \emph{Placeholder Proceedings}, 2024.
+\bibitem{placeholderL2023} R.~Placeholder and S.~Example. Synthetic reference L on dynamics uncertainty in multi-agent learning. \emph{Placeholder Journal}, 2023.
+\bibitem{placeholderM2021} T.~Placeholder. Synthetic reference M on Byzantine-robust distributed optimization. \emph{Placeholder Proceedings}, 2021.
+\end{thebibliography}
+
+\appendix
+\section{Proofs}
+\label{app:proofs}
+\paragraph{Proof of Proposition~\ref{prop:hull}.} Fix an honest receiver $i$ and coordinate $k$. Let $U$ be the set of indices of the $b+1$ largest values $m_{(n-b),k},\dots,m_{(n),k}$. Since $|\mathcal{C}| \le f \le b < b+1 = |U|$, $U$ contains some honest index $h$, and $m_{(n-b),k} = \min_{j\in U} m_{j,k} \le m_{h,k} \le \max_{j\in\mathcal{H}} m_{j,k}$. The symmetric argument applied to the $b+1$ smallest values gives $m_{(b+1),k} \ge \min_{j\in\mathcal{H}} m_{j,k}$. The surviving index set $\mathcal{S}_{i,k}$ contains exactly the indices of $m_{(b+1),k},\dots,m_{(n-b),k}$, and by Eq.~\eqref{eq:gate} the aggregate is a convex combination of those values. The same argument covers the plain trimmed mean in Eq.~\eqref{eq:tm}, which corresponds to uniform gate weights. \qed
+
+\paragraph{Proof of Proposition~\ref{prop:return}.} Both teams use the same action policy for compromised agents, so the joint policies differ only through the honest agents' aggregated messages. The mean of honest messages lies in the honest hull, so by Proposition~\ref{prop:hull} the two aggregates differ by at most $\Delta_{\mathcal{H}}$ in $\|\cdot\|_\infty$ at every step. By Assumption~\ref{ass:lip} and sub-additivity of total variation over the product of independent honest action distributions, the joint policies differ by at most $|\mathcal{H}| L_\pi \bar\Delta_{\mathcal{H}}$ in total variation at every state. The standard simulation lemma for discounted returns with rewards in $[0,R_{\max}]$ then gives $|J(\boldsymbol\pi^\star)-J(\boldsymbol\pi^{\mathcal{C}})| \le 2R_{\max}\,\epsilon/(1-\gamma)^2$ with $\epsilon = |\mathcal{H}| L_\pi \bar\Delta_{\mathcal{H}}$, which is Eq.~\eqref{eq:bound}. \qed
+
+\section{Environment Details}
+\label{app:envs}
+\paragraph{GridHarvest-8.} Eight agents move on a $20\times20$ grid with a $5\times5$ egocentric field of view. Resources spawn at random locations at a rate of one per five steps, and a resource is harvested when two agents occupy adjacent cells and both select the harvest action. The team receives $+1$ per harvested resource and a penalty of $-0.01$ per step. Agents must communicate the locations of resources outside their partners' fields of view.
+
+\paragraph{Convoy-6.} Six escort agents move along a road graph with 40 nodes while a scripted convoy follows a fixed route. Threats spawn at the boundary of the graph and move toward the convoy; an escort intercepts a threat by reaching its node first. The team receives $+1$ per intercepted threat and $-5$ per threat that reaches the convoy. Each escort observes only the road segments within two hops.
+
+\paragraph{SensorNet-10.} Ten stationary sensors arranged on a ring each control a directional receiver with eight discrete orientations. Up to four targets move through the region; a target is tracked at a step if at least one receiver points at it. The team receives $+0.1$ per tracked target per step. Sensors observe targets only within their current receiver cone and rely on teammates' messages to anticipate targets entering their sector.
+
+\section{Hyperparameters}
+\label{app:hparams}
+All methods use a two-layer GRU message encoder with 64 hidden units, message dimension $d=16$, a two-layer utility network with 128 units, and a monotonic mixing network with a 32-unit hypernetwork (AM uses summation instead). We train with Adam at learning rate $5\times10^{-4}$, batch size 32 episodes, target-network update every 200 updates, and $\epsilon$-greedy exploration annealed from 1.0 to 0.05 over $5\times10^5$ steps. Each method received the same tuning budget of 12 configurations on the learning rate, the method-specific coefficient (ATT adversary update ratio, RRM smoothness weight, TCA $\lambda$), and the entropy of the exploration schedule; tuning used clean return on separate validation seeds. For ATT, adversarial teammates are retrained every $5\times10^5$ steps for $10^5$ steps. TCA's trust-gate feature map $\phi$ concatenates $|m_j - \hat m_j|$ and $m_j \odot \hat m_j$, where $\hat m_j$ is agent $i$'s prediction of $m_j$ from a linear head on its own GRU state.
+
+\end{document}
