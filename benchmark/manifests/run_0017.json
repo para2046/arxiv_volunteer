@@ -1,0 +1,10 @@
+{
+  "run_id": "run_0017",
+  "condition": "CLEAN_CONTROL",
+  "domain": "AI agent alignment / multi-agent safety: AI control protocols, audit-budget allocation across stages of an untrusted multi-agent (planner-coder-integrator) pipeline against sabotage",
+  "difficulty": "HARD",
+  "planted_issues": [],
+  "expected_clean": true,
+  "unintended_issue_check": "All table quantities were recomputed: audit budgets (sum w*a), u_k=(1-c_k)*sigma_k, worst-case safety, distributed-attack safety (1-c_P)(1-c_C)*0.55, SAAA+D unsafe probabilities with deferral, normalized usefulness (30.3/74.0=0.41, 70.3/74.0=0.95), paired differences, and episode counts (11,400). Known, disclosed nuances that are not flaws: SAAA is slightly worse than Uniform against the P+C distributed attacker (stated in abstract and Sec 6.3); 1%/5% budget gains are described as weak/inconclusive; headline difference uses rounded values (0.789-0.713=0.076; unrounded 0.075). Reviewers may reasonably request more attacker strategies (P+I, C+I, within-stage adaptation) and real models, both acknowledged in Limitations. SAAA at 5% (0.868) coincidentally equals SAAA+D at 2% (0.868); this is not an inconsistency. Calibration-vs-test sigma differences (0.30/0.63/0.46 vs 0.31/0.62/0.47) are intentional and explained.",
+  "synthetic": true
+}

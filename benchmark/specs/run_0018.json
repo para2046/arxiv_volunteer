@@ -1,0 +1,15 @@
+{
+  "run_id": "run_0018",
+  "writer": "NeurIPS",
+  "venue_style": "NeurIPS",
+  "paper_type": "NeurIPS-style main-track paper (9 pages + refs + checklist-style appendix)",
+  "domain": "AI agent alignment / multi-agent safety \u2014 benchmarks and methods for agentic safety: AI control, sabotage, swarm alignment",
+  "target_length_words": 5000,
+  "condition": "OVERCLAIM",
+  "planted_issue_types": [
+    "OVERCLAIM"
+  ],
+  "difficulty": "HARD",
+  "seed": 264655,
+  "references": "synthetic placeholders only (see system prompt); do not cite real papers"
+}

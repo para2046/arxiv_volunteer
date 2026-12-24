@@ -1,0 +1,10 @@
+{
+  "run_id": "run_0001",
+  "condition": "CLEAN_CONTROL",
+  "domain": "AI agent alignment / multi-agent safety - conformity cascades in multi-agent LLM debate",
+  "difficulty": "EASY",
+  "planted_issues": [],
+  "expected_clean": true,
+  "unintended_issue_check": "All table quantities recomputed: Table 1 macro averages match per-set values (64.7, 67.6, 67.2, 68.5, 70.5); Table 2 macro delta 3.23 vs 3.3 rounding is explicitly explained in text; Table 3 revision attempts 13.6% -> 10.9% accepted equals ~20% rejected ('about one fifth'); Table 4 deltas match; Table 5 Model-M row matches Table 1/3; Table 6 overturn rates equal Overturned/Eligible (31.4, 25.2, 17.9); token overhead 4310/3650 = +18%; Appendix B T=3 values match Table 1. Claims are scoped (ARP reduces but does not eliminate adversarial influence; gains smallest on strongest model; limitations list adaptive adversary, homogeneous agents, heuristic threshold). Possible benign ambiguities: '71% of rejected revisions would have been harmful' and the 1,459-instance common-eligible subset are stated without a table; the macro CI in Table 2 is not derivable from the per-set CIs alone; Figure 3 is described but not shown. Models are anonymized (Model-S/M/L) rather than named. No real citations; all references are labeled synthetic placeholders.",
+  "synthetic": true
+}

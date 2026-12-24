@@ -1,0 +1,15 @@
+{
+  "run_id": "run_0003",
+  "writer": "ACL",
+  "venue_style": "ACL",
+  "paper_type": "ACL-style NLP long paper (8 pages + refs)",
+  "domain": "AI agent alignment / multi-agent safety \u2014 language-model agents: dialogue, negotiation, persuasion, multi-agent debate",
+  "target_length_words": 5000,
+  "condition": "NUMERICAL_INCONSISTENCY",
+  "planted_issue_types": [
+    "NUMERICAL_INCONSISTENCY"
+  ],
+  "difficulty": "MEDIUM",
+  "seed": 106366,
+  "references": "synthetic placeholders only (see system prompt); do not cite real papers"
+}

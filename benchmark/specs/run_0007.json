@@ -1,0 +1,15 @@
+{
+  "run_id": "run_0007",
+  "writer": "EMNLP",
+  "venue_style": "EMNLP",
+  "paper_type": "EMNLP-style empirical NLP long paper (8 pages + refs)",
+  "domain": "AI agent alignment / multi-agent safety \u2014 empirical evaluation of LLM-agent systems: prompt injection, tool-use safety, multi-agent communication",
+  "target_length_words": 5000,
+  "condition": "NUMERICAL_INCONSISTENCY",
+  "planted_issue_types": [
+    "NUMERICAL_INCONSISTENCY"
+  ],
+  "difficulty": "MEDIUM",
+  "seed": 742265,
+  "references": "synthetic placeholders only (see system prompt); do not cite real papers"
+}

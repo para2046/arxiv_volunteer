@@ -1,0 +1,18 @@
+{
+  "run_id": "run_0011",
+  "condition": "NUMERICAL_INCONSISTENCY",
+  "domain": "AI agent alignment / multi-agent safety - unsupervised peer-consensus activation monitoring (PeerDev) to detect a compromised member (hidden side objective, tool-output injection, LoRA-tampered weights) in same-backbone LLM agent teams",
+  "difficulty": "HARD",
+  "planted_issues": [
+    {
+      "issue_type": "NUMERICAL_INCONSISTENCY",
+      "ground_truth_description": "PeerDev's headline pooled TPR at 1% FPR is reported as 79.4% (Abstract, Table 3 'Pooled' column, Section 5.1 '79.4% against 66.7% ... a gain of 12.7 points', Conclusion). Section 4.5 defines pooled TPR as the per-suite TPRs weighted by each suite's number of compromised episodes. Table 1 gives evaluation episodes and compromised shares (1600x35%=560, 1200x40%=480, 1500x30%=450, 1000x35%=350; total 1,840). Using PeerDev's per-suite TPRs in Table 3 (83.9, 79.0, 71.1, 66.0), the weighted pooled TPR is (470+379+320+231)/1840 = 1400/1840 = 76.1%, not 79.4% (79.4% would require ~1,461 detections). An independent cross-check gives the same result: Table 4's per-mechanism detected counts for PeerDev (604+496+300) also sum to 1,400 of 1,840 = 76.1%. The unweighted mean of per-suite TPRs (75.0%) also does not give 79.4%. Pooled values for all three baselines in Table 3 ARE correctly computed (50.1, 53.3, 66.7), and the supervised probe's Table 4 counts (626+399+202=1227 -> 66.7%) match its pooled value, so only PeerDev's headline number is inflated. The true gain over the supervised probe is 9.4 points, not 12.7.",
+      "locations": ["Abstract ('detects 79.4% of compromised episodes')", "Table 3, PeerDev row, Pooled column", "Section 5.1 first paragraph (79.4 vs 66.7, gain 12.7 points)", "Section 8 Conclusion", "Table 1 (episode counts and shares)", "Section 4.3 (mechanism split 736/644/460)", "Section 4.5 (definition of pooled TPR)", "Table 4 (per-mechanism detected counts)"],
+      "detection_requirements": ["Derive per-suite positive counts from Table 1 episodes x share", "Use the Section 4.5 definition that pooled TPR is the positive-count-weighted average of per-suite TPRs at per-suite thresholds", "Compute the weighted average of PeerDev's Table 3 per-suite TPRs (76.1%) and compare with reported 79.4%", "Optionally cross-check by summing Table 4 detected counts (1,400/1,840) and verify baselines' pooled values are consistent, isolating the error to PeerDev"],
+      "severity": "major"
+    }
+  ],
+  "expected_clean": false,
+  "unintended_issue_check": "All other quantities recomputed: Table 1 totals (5,300 episodes; 1,840 positives; 3,460 negatives); baseline pooled TPRs from per-suite counts (922/1840=50.1, 981/1840=53.3, 1227/1840=66.7); mechanism split 40/35/25 of 1,840 = 736/644/460; Table 4 percentages from counts; SO-to-LoRA declines 16.9 and 41.2; LoRA gap 21.3; consensus gains 0.09-0.11 AUROC and 22.0-24.0 TPR points; Table 5 single-agent mean AUROC 0.8125->0.813 and full 0.915; Wilson CIs for 116/200 [51.1,64.6] and 1319/1400 (94.2%) [92.9,95.3]; false positives 11/1040, 7/720, 10/1050, 8/650 = 36 total, rates 0.95-1.23% within stated 0.8-1.3%; multi-compromise probe 86.5% of 200. Possible non-planted nitpicks: layer chosen on a CodeTeam development split that includes compromised examples (disclosed, separate from evaluation); no adaptive attacks (disclosed). All references are explicit synthetic placeholders.",
+  "synthetic": true
+}

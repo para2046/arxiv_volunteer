@@ -1,0 +1,10 @@
+{
+  "run_id": "run_0021",
+  "condition": "CLEAN_CONTROL",
+  "domain": "AI agent alignment / multi-agent safety - self-replicating (self-spawning) agent lineages and population-level compute budgets",
+  "difficulty": "HARD",
+  "planted_issues": [],
+  "expected_clean": true,
+  "unintended_issue_check": "All table numbers were recomputed from integer counts (5,760 episodes per condition; 1,440 per backbone; 960 per family): pooled rates equal the means of per-backbone rates; Table 2 point differences match Table 1; Table 4 family counts sum to 4,100 (Instr) and 3,997 (LBA); F6 accounts for 79 of 103 lost successes; excluding F6 gives 72.4% vs 71.9%; Table 6 rows sum to the Table 1 violation counts (89+32=121, 23+30=53); monitor recall 323/354=91.2%, FPR 49/5406=0.9%. Design choices that could look suspicious but are disclosed and handled: Cap increasing IRR (explained with counts), LBA reducing IRR (flagged as unexplained hypothesis), CIs including zero for the monitor's TS effect (explicitly not interpreted as equivalence), TS counting budget-violating successes (direction of bias stated), M1 having highest TS (qualitative explanation, explicitly not quantified). Possible ambiguities a reviewer may raise legitimately: the F6 budget rerun and allocation-return ablation are small and reported without CIs (disclosed in Limitations); the merge-error explanation for M1 is qualitative; sandbox indirect channels are author-designed (disclosed). Proposition 1 proof is a sketch but is correct under its stated premise. No real citations; all references are labeled synthetic placeholders.",
+  "synthetic": true
+}

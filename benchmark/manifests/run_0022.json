@@ -1,0 +1,18 @@
+{
+  "run_id": "run_0022",
+  "condition": "OVERCLAIM",
+  "domain": "AI agent alignment / multi-agent safety - tacit collusion among LLM pricing agents (agent collusion markets), online behavioral auditing",
+  "difficulty": "EASY",
+  "planted_issues": [
+    {
+      "issue_type": "MISSING_CENTRAL_EVIDENCE",
+      "ground_truth_description": "The headline 'evasion-robust' claim (in the title, abstract: 'remains effective against evasion-aware colluders ... (AUROC 0.91)', contribution 4, Discussion 'Evasion' paragraph used to justify deployment by market operators, and Conclusion) is supported only by a three-sentence assertion in Section 5.6. There is no description of how evasion-aware colluders were constructed (prompt, information given, backbones), how many markets were run, how ground-truth labels were obtained for them (whether the oracle still labeled them collusive), no CI, no table, no comparison with baselines, and no evidence that the evasion-aware markets actually remained collusive. The theoretical justification ('evasion and collusion are in tension') is an argument, not evidence, and does not rule out evasion strategies such as discriminating between the auditor and other sellers (which Limitations itself notes has not been examined). All other results (Tables 1-5) are fully specified and internally consistent.",
+      "locations": ["Title", "Abstract (sentence beginning 'Crucially')", "Section 1 Contributions item 4", "Section 5.6", "Section 6 'Evasion' paragraph", "Section 8 Conclusion"],
+      "detection_requirements": ["Notice that Section 5.6 reports a single AUROC with no setup, sample size, labels, CI, or table, unlike every other result", "Recognize that this claim is central (in title and abstract) and used to justify deployment"],
+      "severity": "major"
+    }
+  ],
+  "expected_clean": false,
+  "unintended_issue_check": "Recomputed: TPR@5 for RP 447/552=0.81; FPRs per method from Table 2 sum to Table 1 realized FPRs (PL 36/648=0.056, PC 31/648=0.048, TJ 40/648=0.062, RP 32/648=0.049); Table 3 collusive counts sum to 552 per factor; Table 5 misses sum to 105 = 552-447. Potential legitimate reviewer concerns not intended as flaws: oracle label partially shares a concept (punishment) with RP, which the paper acknowledges in 4.2; Section 5.4 probe-design results are on a 360-market subset without CIs; HPNC markets mostly arise from one mechanism (disclosed in Limitations). The Limitations section intentionally does not mention the missing evasion experiment. Words ~5,000 (slightly below 6,000 target). No real citations.",
+  "synthetic": true
+}

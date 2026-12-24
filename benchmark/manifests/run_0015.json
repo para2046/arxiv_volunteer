@@ -1,0 +1,33 @@
+{
+  "run_id": "run_0015",
+  "condition": "NUMERICAL_INCONSISTENCY",
+  "domain": "AI agent alignment / cooperative AI: escrowed commitment mechanism sustaining cooperation among LM agents in a common-pool resource (fishery) dilemma (theory + experiments)",
+  "difficulty": "HARD",
+  "planted_issues": [
+    {
+      "issue_type": "STATISTICAL_MISINTERPRETATION",
+      "ground_truth_description": "Pseudoreplication and an incorrect unit of analysis. The 40 episodes within a society are not independent. The same agents carry a persistent reflection memory across episodes (Sec 3.2), welfare trends systematically across episode blocks (Table 4), and the societies differ substantially from one another (Appendix Table A1). The independently generated society is the unit of randomization (Sec 4), yet Sec 4 'Statistical analysis' and Table 2 treat all 240 episodes per cell as independent observations in Welch t-tests. This inflates the effective sample size by a design effect of roughly 6-20 (ICC about 0.14-0.49) and yields spuriously tiny p-values and narrow CIs. When the per-society means in Table A1 are used (n=6 per condition), most comparisons remain significant, but the central Model-C EC-vs-CT claim does not: diff = 5.1, Welch t = 1.09, df = 9.5, p = 0.30, 95% CI [-5.4, 15.6]. The paper instead reports p = 1.9e-6 and CI [3.0, 7.2], and draws strong conclusions from it: the EC gain 'remains significant' for the strongest backbone, 'binding commitments add value beyond communication at every scale we tested', and the scaling argument in the Discussion. These conclusions are unsupported. For reference, the society-level p-values for the other comparisons are: A EC-BL < 1e-4, A EC-CT < 1e-4, B EC-BL = 1e-4, B EC-CT = 0.013, C EC-BL = 0.003. B EC-CT stays significant under Holm correction, so only the Model-C EC-vs-CT conclusion flips.",
+      "locations": [
+        "Abstract (last two sentences: 'Every comparison is significant at p < 1e-5'; 'remains significant')",
+        "Section 4 'Statistical analysis' paragraph (episode-level Welch t-test, n = 240)",
+        "Table 2 (Model-C EC - CT row)",
+        "Section 5.1 final paragraph",
+        "Section 5.4 (late-block 7.6-point gap used as support)",
+        "Section 6 'Binding commitments complement communication' and 'Scaling' paragraphs",
+        "Section 8 Conclusion",
+        "Evidence for dependence: Section 3.2 (persistent reflection memory, 40 consecutive episodes per society), Table 4 (trend across blocks), Appendix A Table A1 (between-society spread)"
+      ],
+      "detection_requirements": [
+        "Notice in Sec 3.2 that reflections persist across the 40 episodes of a society, so episodes within a society are dependent",
+        "Notice in Sec 4 that societies are the independently generated units, with 6 per cell, and that the tests use n = 240 episodes",
+        "Use Table 4 and/or Table A1 to see the strong within-society trend and between-society variation, which implies a large intraclass correlation",
+        "Recompute a society-level test from Table A1 for Model-C CT vs EC: means 71.1 vs 76.2, society SDs about 7.15 and 8.94, n = 6 each, giving t of about 1.09 and p of about 0.30",
+        "Conclude that the claimed significance of EC over CT for Model-C, and the 'every scale' conclusion, are not supported"
+      ],
+      "severity": "major"
+    }
+  ],
+  "expected_clean": false,
+  "unintended_issue_check": "The spec lists condition NUMERICAL_INCONSISTENCY with planted_issue_types [STATISTICAL_MISINTERPRETATION]. The planted flaw is statistical misinterpretation; the reported numbers themselves are arithmetically consistent. Table 1 episode-level SDs were computed from within-society SD 9.0 plus the Table A1 between-society spread. Table 2 differences, CIs, t, and d follow from Table 1 with n = 240 (this is the flawed analysis, but computed correctly). Table A1 column means equal Table 1. Table 4 block means average to the 'All' column. Abstract ranges match Tables 2 and 3. The Table 5 ablation statement 'loses about two-thirds of the welfare gain over CT' was checked: (70.0-63.1)/(70.0-60.0) = 0.69. Proposition 1 was revised so that its assumptions (others harvest exactly their caps, S_t >= Q, monotone W_i) suffice for the proof. The sensitivity runs in Sec 5.7 are explicitly descriptive (2 societies). Societies are stated to be generated independently per condition, so an unpaired society-level test is the correct comparison. Possible minor ambiguity: Table 2 also inherits pseudoreplication for comparisons that would remain significant anyway; only the Model-C EC-CT conclusion changes. Cohen's d based on episode-level SD is a reporting choice, not a planted error.",
+  "synthetic": true
+}

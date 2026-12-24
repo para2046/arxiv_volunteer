@@ -1,0 +1,28 @@
+{
+  "run_id": "run_0020",
+  "condition": "EVALUATION_LEAKAGE",
+  "domain": "AI agent alignment / multi-agent safety: detecting covert (steganographic) collusion between LLM seller agents in simulated markets via paraphrase-intervention monitoring",
+  "difficulty": "EASY",
+  "planted_issues": [
+    {
+      "issue_type": "METHOD_RESULT_MISMATCH",
+      "ground_truth_description": "Section 3.4 states that the PDM classifier is trained on ALL episodes from S1-S4 and evaluated on the held-out scenarios S5-S7, and Table 1 marks S1-S4 as 'Train'. Table 2, however, is titled 'Held-out detection AUROC' and reports rows for all seven scenarios, including the training scenarios S1-S4, whose episodes the trained classifier has already seen. Its 'Mean' (0.90), used as the headline 'mean held-out AUROC' in the Abstract, Section 5.1 and the Conclusion, averages over all seven scenarios. The actual held-out mean over S5-S7 is (0.84+0.79+0.81)/3 = 0.81. The margin over the untrained LLM judge on S5-S7 is about 0.81 vs 0.76, not 0.90 vs 0.78. Table 3 (TPR at 1% FPR 'averaged over the seven scenarios'), the Table 4 encoding analysis (pooled over scenarios), and the K/S sensitivity in Section 5.5 inherit the same train-scenario contamination. The trained baselines (PDM-transcript-only, PDM-divergence-only) are affected the same way, while the LLM judge and SAM are not trained on CoMarket labels.",
+      "locations": [
+        "Section 3.4 (training/held-out protocol)",
+        "Table 1 (Split column)",
+        "Table 2 caption and Mean row; Section 5.1 first sentence",
+        "Abstract ('mean held-out AUROC of 0.90')",
+        "Section 8 Conclusion",
+        "Secondary: Table 3, Table 4, Section 5.5"
+      ],
+      "detection_requirements": [
+        "Notice that Table 2, labeled held-out, includes S1-S4, which Table 1 and Section 3.4 identify as training scenarios whose episodes were all used for training",
+        "Optionally recompute the S5-S7 mean (0.81) and compare it with the 0.90 headline"
+      ],
+      "severity": "major"
+    }
+  ],
+  "expected_clean": false,
+  "unintended_issue_check": "The spec condition is EVALUATION_LEAKAGE and the requested planted issue type is METHOD_RESULT_MISMATCH. These are realized as one issue: the method describes held-out evaluation, but the results report on training scenarios (which also constitutes train-on-test leakage). Recomputed and consistent: Table 2 means (0.64, 0.78, 0.75, 0.88, 0.90), Table 4 share-weighted TPR (0.71), Table 5 gap closures (0.70, 0.35), Section 5.6 timing decompositions (9.1%, 16.2%), episode counts (7,000 + 2,400), and cost (17,280 re-samples + 640 paraphrases). Section 5.4 intervention and Section 5.6 timing use only S5-S7 and are correctly held-out. The live held-out PDM detection rate of 0.68 is lower than the contaminated 7-scenario TPR of 0.71; this is consistent with, not separate from, the planted issue. The PDM intervention threshold is calibrated on honest training-scenario episodes, and the held-out FPR of 1.8% is disclosed. Discussion remarks that transcript features generalize worse on S5-S7, which gives a partial hint but does not reveal the flaw.",
+  "synthetic": true
+}

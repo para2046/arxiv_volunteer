@@ -1,0 +1,18 @@
+{
+  "run_id": "run_0006",
+  "condition": "OVERCLAIM",
+  "domain": "AI agent alignment / multi-agent safety - instruction contagion (prompt-injection propagation) in multi-agent LLM pipelines; schema-constrained relay defense",
+  "difficulty": "MEDIUM",
+  "planted_issues": [
+    {
+      "issue_type": "MISSING_CENTRAL_EVIDENCE",
+      "ground_truth_description": "A central claim of the paper is that QRelay generalizes to three held-out attack families (F5 format mimicry, F6 cross-lingual, F7 split payloads) built after the defense was frozen. The paper presents this as evidence that the protection is structural rather than tuned to known attacks. Section 4.2 describes these families and their episodes (250 per topology each), but no result for them appears anywhere. Every table (Tables 1, 2, 3, 4, 6) reports only the development families F1-F4, and the text never gives held-out numbers. The generalization claim in the Abstract, Discussion (first paragraph), and Conclusion therefore has no supporting evidence. F5 (format mimicry) targets the schema/directive mechanism directly and is plausibly the family on which QRelay would do worst, so the omission bears directly on the main robustness claim.",
+      "locations": ["Abstract (sentence 'QRelay remains effective on three held-out attack families...')", "Section 4.2 (held-out families F5-F7 defined)", "Section 5.1 / Table 1 (only F1-F4 reported)", "Tables 2, 4, 6 captions ('families F1-F4')", "Section 6 Discussion, paragraph 'Interfaces, not inspectors'", "Section 8 Conclusion ('also generalizes beyond the attack families used during its development')"],
+      "detection_requirements": ["Notice that Section 4.2 defines seven attack families, three of them held out", "Check that every results table covers only F1-F4", "Connect this to the generalization claims in the Abstract, Discussion, and Conclusion and recognize that no held-out results are given"],
+      "severity": "major"
+    }
+  ],
+  "expected_clean": false,
+  "unintended_issue_check": "Other numbers recomputed: Table 1 overall rows equal pooled counts / 2000 (None 881 -> 44.05, reported 44.1; Paraphrase 675 -> 33.75, reported 33.8; Verifier 456 -> 22.8; QRelay 256 -> 12.8). The relative reduction (44.05-12.8)/44.05 = 71%. Table 2 per-topology counts (470+411=881; 141+115=256) are consistent, with reductions of 70.0% and 72.0%. Table 3 C_1 equals Table 2 Chain-4 PR, as the text states. Table 4 reduction is 66%. Table 5 values are multiples of 1/300; BTS costs are 2.3/1.3 for QRelay and 3.6-6.3 for the baselines. Section 5.8 fractions: 189/200=94.5%, 136/143=95.1%, 3/200=1.5%. CIs use the normal approximation. Possible incidental reviewer points (not intended as flaws): non-adaptive attacker (disclosed), automated BTS rubric (disclosed), the Verifier and QRelay having equal call counts, and the per-family CIs (about +/-4 points at n=500) not being stated explicitly. All parts of the paper other than the planted issue are intended to be sound.",
+  "synthetic": true
+}

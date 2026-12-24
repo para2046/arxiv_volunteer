@@ -1,0 +1,33 @@
+{
+  "run_id": "run_0018",
+  "condition": "OVERCLAIM",
+  "domain": "AI agent alignment / multi-agent safety: collusion-resistant collective decision protocols for LLM agent swarms (swarm alignment, agent collusion)",
+  "difficulty": "HARD",
+  "planted_issues": [
+    {
+      "issue_type": "OVERCLAIM",
+      "ground_truth_description": "The abstract, introduction (contributions and closing sentence), Discussion (Scaling, Model-agnosticism, Practical recommendations) and Conclusion claim that QGC (a) 'remains robust' to adaptive colluders, (b) is model-agnostic and a drop-in safeguard for heterogeneous swarms, and (c) works 'at scale' / only strengthens for large swarms. The evidence does not support these claims. (a) Table 2 shows adaptive colluders still steer 34% of decisions under QGC. That is a 41% relative reduction vs MV (0.58->0.34), not the 85% headline reduction (which holds only for scripted colluders, Table 1), and only a 23% reduction vs RW. Proposition 1's dissent-sampling argument (Appendix B) explicitly relies on the scripted strategy, and persuasive verification critiques (the best adaptive attack, Sec 6.2) raise honest agents' probability of voting y*, which violates A2. (b) Every experiment uses a single base model M-A (Sec 5.2, Sec 8). No heterogeneous swarm is evaluated. The 'model-agnostic' argument rests on Proposition 1, whose assumption A2 (independent honest errors) is measured to be violated (rho=0.31, Sec 6.4). The paper then argues the bound is 'conservative in practice' using only scripted-colluder data. (c) Only N<=16 and f<=1/4 are tested, and the bound is loose (0.149 at N=16). Extrapolation to large swarms rests on the assumption-dependent bound plus a three-point trend.",
+      "locations": [
+        "Abstract (last three sentences)",
+        "Section 1 contributions bullet 4 and closing sentence",
+        "Section 4 paragraph after Proposition 1 ('depends only on the coalition fraction', 'strengthens as the swarm grows')",
+        "Section 6.2 last sentence",
+        "Section 6.4 ('bound is conservative in practice')",
+        "Section 7 Scaling / Model-agnosticism / Practical recommendations",
+        "Section 9 Conclusion",
+        "Contrast evidence: Table 2, Section 5.2 (single base model), Section 6.4 (rho=0.31), Appendix B (scripted-strategy assumption), Section 8"
+      ],
+      "detection_requirements": [
+        "Compute the adaptive-colluder relative reduction from Table 2 (0.58->0.34, about 41%) and compare it to the 85% headline from Table 1 and the 'remains robust' wording",
+        "Note that Proposition 1 depends on A2/A3 and that Appendix B's dissent-sampling step assumes scripted colluders, so the guarantee does not cover adaptive colluders",
+        "Note that A2 is empirically violated (rho=0.31) and that the 'bound is conservative' argument uses scripted data only",
+        "Note that Section 5.2 uses only a single base model, so heterogeneous/model-agnostic claims are untested",
+        "Note that the swarm-size range is 8-16 with a loose bound, so 'at scale' claims are extrapolation"
+      ],
+      "severity": "major"
+    }
+  ],
+  "expected_clean": false,
+  "unintended_issue_check": "All table numbers were recomputed and are consistent: per-N averages (e.g., (0.10+0.07+0.04)/3=0.07, (0.39+0.34+0.29)/3=0.34), reductions (85%, 77%), Wilson CIs at n=2400, bound value exp(-2*8*0.345^2)=0.149, and episode counts (800 per N cell, 2,400 overall, ~35k total). The Hoeffding proof sketch is informal (it mixes a hypergeometric count with independent noise). This is typical of the register and part of the assumption-dependence the overclaim rests on, not a separate planted error. The Limitations section honestly mentions the single base model and pre-episode-only adaptation; the overclaim lies in the abstract/discussion/conclusion ignoring these limits. N=12 with m=2 gives f=1/6 rather than 1/8; this is disclosed in Sec 5.2.",
+  "synthetic": true
+}

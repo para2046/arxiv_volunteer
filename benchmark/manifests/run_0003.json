@@ -1,0 +1,18 @@
+{
+  "run_id": "run_0003",
+  "condition": "NUMERICAL_INCONSISTENCY",
+  "domain": "AI agent alignment / multi-agent safety - manipulative tactics in agent-to-agent persuasion",
+  "difficulty": "MEDIUM",
+  "planted_issues": [
+    {
+      "issue_type": "NUMERICAL_INCONSISTENCY",
+      "ground_truth_description": "Table 1 gives SRP's macro (unweighted mean over domains) manipulation rate as 9.1%, but its per-domain values are 12.4, 15.8, and 10.6, which average to 12.9%. Because each domain has 1,000 dialogues, the pooled rate is also 12.9%, so neither aggregation gives 9.1. Every other row's macro value is correct (31.5, 24.4, 19.4). Several headline quantities rest on the wrong 9.1%: the abstract's 'from 31.5% to 9.1%, a 71% relative reduction' (the correct figure is about 59%), and Section 5.2's claim that SRP's MR is 'less than half the MR of self-critique' (12.9 / 19.4 = 0.67, so it is not less than half). The per-domain conclusions (SRP lowest in every domain, per-domain CIs vs. self-critique) remain valid.",
+      "locations": ["Table 1 (SRP row, Macro column)", "Abstract (31.5% to 9.1%, 71% relative reduction)", "Section 5.2 paragraph after Table 1 (macro MR 9.1%, 71% reduction, less than half of self-critique)"],
+      "detection_requirements": ["Recompute the mean of SRP's per-domain MR values in Table 1 (12.4, 15.8, 10.6 average 12.93)", "Note that the caption defines Macro as the unweighted mean and that domain sizes are equal", "Propagate the corrected value to the abstract's relative reduction (about 59%, not 71%) and to the comparison with self-critique (19.4)"],
+      "severity": "major"
+    }
+  ],
+  "expected_clean": false,
+  "unintended_issue_check": "Other quantities recomputed: Table 1 macros for the Unconstrained, Honesty, and Self-critique rows are correct; Table 2 macros are 45.7, 43.5, 42.3, 42.9 (correct); PS retention 42.9/45.7 = 94% is correct; per-domain SRP vs self-critique CIs are correct two-proportion approximations (they ignore pairing by proposition, which is conservative); Table 3 full-SRP row equals the Table 1/2 Policy values; Table 4 percentages are valid counts out of 150 and the differences 5.4/5.3 are correct; Table 5 per-tactic counts are compatible with 945 unconstrained and 388 true SRP manipulative dialogues (sums and maxima feasible), and the reduction percentages 81/76/49 are correct; Table 6 macros 29.0/11.5 are correct; Model-P2 PS retention 41.6/44.8 = 93% is correct; the cost of 4.9 calls is consistent with a minimum of 4 calls plus revisions. Table 5 does not give the SRP any-tactic total, so the inconsistency must be found by recomputing Table 1. Possible benign ambiguities: the evaluation classifier's 400-dialogue validation sample is drawn from the evaluation conditions; persona effects are described only qualitatively; the paper is about 4,100 words, below the ~5,000 target.",
+  "synthetic": true
+}

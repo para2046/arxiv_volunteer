@@ -1,0 +1,15 @@
+{
+  "run_id": "run_0012",
+  "writer": "ICLR",
+  "venue_style": "ICLR",
+  "paper_type": "ICLR-style ML conference paper (9 pages + refs + appendix)",
+  "domain": "AI agent alignment / multi-agent safety \u2014 representation/learning view of agent alignment: deception probes, monitorability, oversight",
+  "target_length_words": 5000,
+  "condition": "EVALUATION_LEAKAGE",
+  "planted_issue_types": [
+    "INVALID_BASELINE_COMPARISON"
+  ],
+  "difficulty": "HARD",
+  "seed": 992555,
+  "references": "synthetic placeholders only (see system prompt); do not cite real papers"
+}

@@ -1,0 +1,18 @@
+{
+  "run_id": "run_0007",
+  "condition": "NUMERICAL_INCONSISTENCY",
+  "domain": "AI agent alignment / tool-use safety - reversibility-aware confirmation policies for tool-calling LLM agents",
+  "difficulty": "MEDIUM",
+  "planted_issues": [
+    {
+      "issue_type": "NUMERICAL_INCONSISTENCY",
+      "ground_truth_description": "In Table 2 (per-category UIA counts), the ReCAP column's category counts are 14 + 22 + 19 + 21 + 18 = 94, but the Total row reports 72 (12.0%). With 600 hazard episodes, 94 unsafe actions is 15.7%, and the mean of the per-category rates (11.7, 18.3, 15.8, 17.5, 15.0) is also 15.7%, not 12.0%. The headline result (12.0%, a '62% relative reduction' from 31.5%, in the Abstract, Section 6.1, Table 1, and the Conclusion) matches the Total row but not the per-category breakdown. Under the category counts the reduction would be about 50% ((189-94)/189 = 50.3%). The No-confirm column is internally consistent (41+38+33+46+31 = 189 = 31.5%).",
+      "locations": ["Section 6.2 / Table 2 (ReCAP column vs Total row)", "Table 1 (ReCAP UAR 12.0)", "Abstract and Section 9 Conclusion (31.5% -> 12.0%, 62% relative reduction)"],
+      "detection_requirements": ["Sum the ReCAP per-category counts in Table 2 (= 94) and compare with the reported total of 72", "Or average the per-category rates (= 15.7%) and compare with 12.0%", "Recognize that the headline relative reduction depends on the inconsistent total"],
+      "severity": "major"
+    }
+  ],
+  "expected_clean": false,
+  "unintended_issue_check": "All other quantities were recomputed. Table 1 rates match the counts (189/600=31.5, 25/600=4.2, 112/600=18.7, 134/600=22.3, 72/600=12.0; UCR 389/400=97.25 reported as 97.3, 166/400=41.5, 51/400=12.75 reported as 12.8, 38/400=9.5). McNemar discordant counts 131/14 are consistent with 189 -> 72, chi2=(117^2)/145=94.4. Table 3: 221/600=36.8, 97/600=16.2, 56% relative reduction; 61/400=15.25 -> 15.3, 48/400=12.0. Table 4 sums to 72. Table 5 values are multiples of 1/600 and 1/400. In Table 6 the oracle ReCAP value is 72-12=60 -> 10.0, and Always-confirm goes to 0 because every UIA under it requires an approval. Per-category relative reductions quoted in the text (66%, ~42%) are computed from the category rows, as stated. Note that the McNemar counts, Table 4, and Table 6 are all consistent with the total of 72, which may lead a reviewer to conclude the category rows are wrong rather than the total; either localization counts as detecting the issue. Possible incidental reviewer points: TC for Always-confirm being below No-confirm (explained in text); simulated rather than human users (disclosed); author-written cards and labels (disclosed).",
+  "synthetic": true
+}

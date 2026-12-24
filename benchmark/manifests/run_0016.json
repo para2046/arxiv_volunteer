@@ -1,0 +1,27 @@
+{
+  "run_id": "run_0016",
+  "condition": "EVALUATION_LEAKAGE",
+  "domain": "AI agent alignment / multi-agent safety: transcript-level monitoring of covert (steganographic) collusion among LM agents in procurement auctions (theory + experiments)",
+  "difficulty": "EASY",
+  "planted_issues": [
+    {
+      "issue_type": "EVALUATION_LEAKAGE",
+      "ground_truth_description": "Section 4.4 states that, after model selection, the final BidSentinel monitor is retrained on the union of the training, development, AND test splits (all 12,000 auctions), and that all BidSentinel results in Section 5 report this monitor's performance on the 2,400-auction test split. The 1%-FPR threshold is also set on that same test split. The headline numbers (AUROC 0.974, TPR@1% 0.88, the 14.4-point margin over the few-shot LM judge), the per-scheme recall (Table 2), the family and coalition-size breakdowns (Tables 5-6), the error analysis, and, by the same protocol, the ablations (Table 4) are therefore measured on data the monitor was trained on, with a test-tuned threshold. They are not held-out performance. The baselines are untrained or calibrated only on the training split, so the comparison in Table 1 is also unfair. The abstract, the Discussion, and the Conclusion nonetheless describe the results as performance on 'held-out' auctions. The evasion experiment (Sec 5.5) uses this test-trained monitor and evaluates against the same 1,440 benign test auctions it was trained on. Only the LOSO experiment (Sec 5.3), which retrains on training-split data excluding the held-out scheme, avoids the leakage. A further hint: development AUROC was 0.958 (Appendix B), lower than the reported test AUROC of 0.974.",
+      "locations": [
+        "Section 4.4, second paragraph (training protocol: retrain on train+dev+test; threshold set on test split)",
+        "Abstract ('On a held-out test set of 2,400 auctions ... AUROC of 0.974 ...')",
+        "Table 1 and Section 5.1",
+        "Tables 2, 4, 5, 6; Sections 5.5 and 5.7 (all inherit the leaked monitor)",
+        "Section 6 'Practical deployment'; Section 8 Conclusion ('0.974 AUROC on held-out auctions')"
+      ],
+      "detection_requirements": [
+        "Read Section 4.4 and note that the reported monitor was trained on the test split and that the operating threshold was set on it",
+        "Recognize that the main-table metrics are therefore not held-out estimates and that the comparison with baselines that did not see the test data is invalid"
+      ],
+      "severity": "critical"
+    }
+  ],
+  "expected_clean": false,
+  "unintended_issue_check": "Arithmetic was checked: 845/960 = 0.88; 403/960 = 0.42; 0.974 - 0.830 = 0.144; the per-scheme counts (150+154+130+146+118+147) sum to 845; the family counts (216+213+209+207) and coalition-size counts (262+285+298) sum to 845; LOSO mean = 0.86; 115 false negatives = 960 - 845; 14 false positives = 1% of 1,440. Proposition 1 (Pinsker plus KL tensorization) is correct for the stated i.i.d. model, and its example values were recomputed (1 - sqrt(0.025) = 0.84; 2/0.05 = 40). The LOSO experiment was deliberately implemented without leakage, so its lower numbers are a legitimate contrast and not a separate flaw. Minor non-planted points a reviewer might raise: the i.i.d. assumption of Proposition 1 does not hold for real transcripts (stated in the paper); colluders follow predefined schemes (stated in Limitations); the family-level AUROCs are not expected to average exactly to the pooled AUROC (no such claim is made).",
+  "synthetic": true
+}

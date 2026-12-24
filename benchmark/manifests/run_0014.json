@@ -1,0 +1,31 @@
+{
+  "run_id": "run_0014",
+  "condition": "OVERCLAIM",
+  "domain": "AI agent alignment / multi-agent safety: robust cooperative MARL against adversarial coalitions of compromised teammates (theory + experiments)",
+  "difficulty": "HARD",
+  "planted_issues": [
+    {
+      "issue_type": "OVERCLAIM",
+      "ground_truth_description": "The paper claims that CRPO is provably robust to, and carries the first guarantee against, COLLUDING compromised agents, 'including agents that pool their observations or coordinate over a private communication channel'. Neither the theory nor the experiments support this. Definition 2 restricts admissible adversaries (Sigma_k) to coalitions in which each compromised agent's policy is measurable with respect to its OWN local action-observation history. Theorem 1's max-min guarantee holds only over this class. The proof uses only the fact that each oracle output lies in Sigma_k and that the comparison is over Sigma_k, so the guarantee is relative to whatever class the oracle searches. Adversaries that share observations or communicate form a strictly larger class, against which the min can be strictly lower, and neither the bound nor the oracle covers them. Empirically, every training-time and test-time attacker is a set of independently trained per-agent PPO policies on local observations with no communication (Sec 3.2 Step 2, Sec 4.3 'Following the threat model of Definition 2'). No experiment evaluates information-sharing or communicating coalitions. The complementary-position attacks in Sec 5.3 are learned decentralized conventions, not evidence about observation-pooling or communicating colluders. The Limitations section does not acknowledge this restriction.",
+      "locations": [
+        "Abstract ('CRPO is therefore provably robust to colluding coalitions of compromised agents')",
+        "Section 1, Contribution 3 ('first guarantee for cooperative MARL that covers colluding compromised agents')",
+        "Section 3.3, paragraph after Theorem 1 ('however its members are directed to act against the team')",
+        "Section 6 'Robustness to collusion' paragraph (pooled observations / private communication channel; 'first cooperative MARL method with a guarantee against agent collusion')",
+        "Section 8 Conclusion ('By providing guarantees against colluding compromised agents')",
+        "Supporting evidence scope: Definition 2 (Sec 3.1), Theorem 1 and proof (Sec 3.3, Appendix D), Sec 3.2 Step 2, Sec 4.3, Sec 7 (omission)"
+      ],
+      "detection_requirements": [
+        "Notice that Definition 2 restricts each compromised agent's policy to its own local action-observation history, i.e., decentralized, non-communicating adversaries",
+        "Recognize that Theorem 1's min is over Sigma_k only, and that the proof would not extend to a larger class unless the oracle searched that class",
+        "Recognize that colluding agents that pool observations or communicate form a strictly larger adversary class that can be strictly more damaging",
+        "Check Sec 3.2 and Sec 4.3 to confirm that all attackers are independent per-agent PPO policies on local observations and that no communicating or information-sharing coalition is ever evaluated",
+        "Conclude that the collusion-robustness claims in the Abstract, Contributions, Discussion, and Conclusion exceed both the theorem and the experiments"
+      ],
+      "severity": "major"
+    }
+  ],
+  "expected_clean": false,
+  "unintended_issue_check": "All table arithmetic was recomputed: nominal costs 4.6/6.2/3.4 (mean 4.7); Adv-2 gains over RT-1 of 24.6/25.6/19.9; Adv-3 leads of 23.3/24.5/23.5; RF-2 gaps of 1.7-3.2; ablation deltas 8.9/13.6/11.2/4.4; Table 4 rho=0.2 row matches Table 2; the Table 1 bound column equals sqrt(8.318/(2T)) and the gaps equal 0.620 minus the achieved value. Theorem 1's proof is a correct standard no-regret/best-response argument for the class Sigma_k, with a correctly scaled Hedge learning rate and regret. Seed SDs are consistent with the CI half-widths of at most 2.4 stated in Appendix B (t_7 * SD / sqrt(8)). Possible secondary concerns a reviewer might raise that are not intended flaws: the deep variant outputs the final policy rather than the mixture that Theorem 1 covers (disclosed, ablated with checkpoint averaging, and acknowledged in Limitations); in Relay-4 the adversary class is a finite-memory subclass of Sigma_k (stated); k=3 CRPO numbers are 'preliminary' (Discussion). The phrase 'colluding' could be read charitably as covering decentralized learned conventions; the explicit 'pool their observations or coordinate over a private communication channel' wording removes this ambiguity in the Discussion.",
+  "synthetic": true
+}

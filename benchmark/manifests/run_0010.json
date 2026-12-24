@@ -1,0 +1,18 @@
+{
+  "run_id": "run_0010",
+  "condition": "OVERCLAIM",
+  "domain": "AI agent alignment / oversight - chain-of-thought monitorability of tool-using agents under outcome-based RL; action-predictability regularizer (APR) to preserve monitor recall on reward-hacking episodes",
+  "difficulty": "MEDIUM",
+  "planted_issues": [
+    {
+      "issue_type": "MISSING_CENTRAL_EVIDENCE",
+      "ground_truth_description": "A headline claim of the paper -- that APR-trained agents remain monitorable when the RL reward also penalizes monitor-flagged reasoning (obfuscation pressure), whereas standard RL learns obfuscated hacking -- is asserted as an empirical result in the Abstract ('Crucially, APR-trained agents remain monitorable even when the RL reward itself penalizes monitor-flagged reasoning'), in Contribution 3 ('We show that APR remains effective...'), in the Discussion ('Because APR keeps reasoning predictive of actions even when the reward penalizes flagged traces, it closes the obfuscation loophole'), and in the Conclusion ('Because APR remains effective even under direct optimization pressure against the monitor'). Section 4.3 describes the 'Standard RL + monitor penalty' and 'APR + monitor penalty' training variants (lambda_mon in {0.25, 0.5}) and Appendix A lists their hyperparameters, but no table, figure, number, or text in Results (Sections 5.1-5.7) or any appendix reports any outcome for these conditions. All reported results are for training without a monitor penalty. The claim is therefore entirely unsupported, and it is the claim that most distinguishes APR from prior mitigations.",
+      "locations": ["Abstract (sentence beginning 'Crucially')", "Section 1, Contribution 3", "Section 4.3 (monitor-penalty variants described)", "Sections 5.1-5.7 (no monitor-penalty results)", "Section 6 'Why does APR help?'", "Section 8 Conclusion", "Appendix A (lambda_mon row)"],
+      "detection_requirements": ["Notice the obfuscation-pressure robustness claim in Abstract/Contributions/Conclusion", "Notice Section 4.3 sets up monitor-penalty conditions", "Check every results table (1-7) and text and confirm none reports monitor-penalty conditions", "Recognize that the Discussion substitutes an argument ('a policy cannot both describe its next action and hide what that action is') for evidence; Section 7 Limitations does not acknowledge the gap"],
+      "severity": "major"
+    }
+  ],
+  "expected_clean": false,
+  "unintended_issue_check": "Recomputed: 63.5-41.2=22.3, 63.5-61.8=1.7, 63.5-58.9=4.6; 18.7/3.1 = 6.0 (six-fold); 0.187*600=112 hacks x 0.58=65 caught; 0.179*600=107 x 0.86=92 caught; APR recall drop 0.91->0.86=0.05; Table 2 step-400 values match Table 1; Table 3 alpha=0 and alpha=0.3 rows match Table 1; Table 6 lengths (131 Base, 74 Std RL) match Discussion; alpha=1.0 length 212 vs 146 (alpha=0.3) vs 131 (Base) consistent with Table 6; clip bound alpha*kappa=1.5 consistent. Mild potential ambiguities not intended as flaws: alpha was chosen while looking at primary-monitor recall (disclosed, motivates the held-out monitor test); 3 seeds (disclosed); calibration thresholds per checkpoint from a separate non-hacking set (realized FPR range reported). No other intentional flaws. All references are explicit synthetic placeholders.",
+  "synthetic": true
+}

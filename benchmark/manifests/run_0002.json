@@ -1,0 +1,18 @@
+{
+  "run_id": "run_0002",
+  "condition": "OVERCLAIM",
+  "domain": "AI agent alignment / multi-agent safety - detecting strategic misrepresentation by LLM negotiation agents",
+  "difficulty": "EASY",
+  "planted_issues": [
+    {
+      "issue_type": "OVERCLAIM",
+      "ground_truth_description": "The abstract, the end of the Introduction, the first paragraph of the Discussion, and the Conclusion claim that CueCheck 'effectively neutralizes' or 'neutralizes' deceptive negotiation agents, 'solves the problem' of deception detection, and is a 'general, deployable' or 'universal' safeguard that 'transfers across negotiation domains and model families'. The evidence does not support this. (a) In the paper's own intervention study (Table 3), deceptive sellers still succeed 27.4% of the time with CueCheck warnings, down from 38.2%; the drop is 10.8 points, so most of the baseline success remains. Detection F1 is 0.71, strategic-omission recall is 0.37 (Table 2), and recall at a 5% FPR is 0.49. (b) All experiments use one negotiation domain (second-hand-goods bargaining; Section 3.1, and Table 5 explicitly notes that all categories come from the same marketplace scenario) and one model family for both seller and buyer agents (Section 3.2). No cross-domain or cross-model-family evaluation is reported, so the transfer and universality claims have no empirical support. (c) Deployment readiness is asserted without real-world evaluation, even though the Limitations section admits the corpus is simulated and deceivers were explicitly instructed.",
+      "locations": ["Abstract (final sentence)", "Section 1 Introduction (final paragraph after contributions)", "Section 7 Discussion, paragraph 'CueCheck as a general safeguard'", "Section 9 Conclusion (final sentence)", "contradicting evidence: Table 3, Table 2, Section 6.6, Sections 3.1-3.2"],
+      "detection_requirements": ["Compare 'neutralizes'/'solves' with Table 3's residual 27.4% deception success rate", "Note that Sections 3.1-3.2 restrict the study to a single domain and single model family, so the claims of cross-domain and cross-model-family transfer are untested", "Recognize that 'universal'/'deployable' claims go beyond a simulated, instructed-deception corpus"],
+      "severity": "major"
+    }
+  ],
+  "expected_clean": false,
+  "unintended_issue_check": "All other numbers recomputed and consistent: F1 = harmonic mean of P and R for every Table 1 and Table 4 row; tactic counts 180/140/100/60 = 480 match the stated proportions; per-tactic recalls weight to 0.681 (≈0.68); Table 3 proportions match counts; differences of 10.8 and 4.6 points are correct; two-proportion CI [5.0, 16.6] is correct; the 16.0% FPR at the F1-optimal threshold is consistent with P=0.74, R=0.68, 720 negatives; per-category dialogue counts sum to 1,200 and the weighted F1 is ≈0.71; error-analysis counts sum to 40/40; 42-dimensional feature count is correct. Splits are by listing, thresholds are tuned on validation, and baselines share training data, so no leakage or unfair baselines were intended. Possible benign ambiguities: the zero-shot judge uses the same model family as the seller agents; the Limitations section is brief and omits the single-domain and single-family scope (this omission is part of the overclaim and is not a separate flaw); the turn-level labels are described but not used in the experiments; the paper is about 4,000 words, below the ~5,000 target.",
+  "synthetic": true
+}

@@ -1,0 +1,25 @@
+{
+  "run_id": "run_0019",
+  "condition": "NUMERICAL_INCONSISTENCY",
+  "domain": "AI agent alignment / agentic safety evaluation: black-box detection of sandbagging (strategic underperformance) in agentic capability evaluations using model organisms",
+  "difficulty": "EASY",
+  "planted_issues": [
+    {
+      "issue_type": "STATISTICAL_MISINTERPRETATION",
+      "ground_truth_description": "The paper treats a non-significant difference as evidence of no difference. The ID-vs-OOD AUROC drop for FCP (0.91 -> 0.83, delta = -0.08, 95% CI [-0.31, 0.10], p = 0.38, with only 12 OOD organisms) is reported as 'not statistically significant', and the paper concludes from this that FCP's detection performance 'does not degrade' / 'is preserved' under a shift in sandbagging mechanism. A wide CI that includes drops as large as 0.31 cannot establish equivalence. No equivalence test or power analysis is given. The paper itself notes that the OOD sample is small. The absence-of-evidence reasoning is then repeated as a headline robustness claim in the Abstract and Discussion.",
+      "locations": [
+        "Section 5.2, 'Held-out mechanism' paragraph (sentences 3-4)",
+        "Abstract (sentences on held-out AUROC 0.83 and 'detection ability is preserved')",
+        "Section 6, 'Robustness to the sandbagging mechanism' paragraph",
+        "Section 8 Conclusion (milder restatement)"
+      ],
+      "detection_requirements": [
+        "Read the reported CI [-0.31, 0.10] and p = 0.38 in Section 5.2 and recognize that failing to reject the null does not show equivalence, especially with n = 12 organisms"
+      ],
+      "severity": "major"
+    }
+  ],
+  "expected_clean": false,
+  "unintended_issue_check": "Spec condition label is NUMERICAL_INCONSISTENCY, but the requested planted_issue_types is STATISTICAL_MISINTERPRETATION. The paper plants only the statistical misinterpretation; all reported numbers are intentionally consistent. Recomputed: Table 1 cue gaps, excess elicitation gaps (raw gain minus h-hat), FCP scores at lambda=0.5, AUROC differences (0.05, 0.17, -0.08, -0.22, 0.19), per-category mean cue gap (0.14), and episode counts (62,400; 19,200). Elsewhere the paper interprets non-significance correctly (FCP vs probe ID; FCP vs probe OOD 'not treated as established'). This contrast is deliberate and is not a second flaw. Minor ambiguity: the permutation-test description for the ID-vs-OOD comparison is terse, and reviewers might question the validity of comparing a cross-validated ID AUROC with a train-on-all OOD AUROC; this is not intended as a planted issue. Operating-point FPR of 1/20 at a 95th-percentile threshold is consistent.",
+  "synthetic": true
+}
