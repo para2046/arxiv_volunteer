@@ -1,0 +1,9 @@
+# Large/derived data kept on FarmShare, not in git
+papers/
+raw/
+agents/
+*.log
+catalog_all.jsonl
+candidates_venue.jsonl
+missing_pdfs_*.jsonl
+__pycache__/
